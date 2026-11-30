@@ -1,0 +1,58 @@
+name: glance_app
+description: GLANCE - General Look-based Assessment for Non-invasive Care and Evaluation
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ---- Active from the start (state management, routing, DI, networking) ----
+  flutter_bloc: any
+  equatable: any
+  go_router: any
+  get_it: any
+  dartz: any
+  dio: any
+
+  # ---- Active now (capture screen) ----
+  image_picker: any               # pick from gallery
+  camera: any                     # live capture with framing outline + flash
+  image: any                      # resize to 1024px + blur/brightness check
+
+  # ---- Fingerprint (UC 5/9) ----
+  local_auth: ^2.3.0              # fingerprint scan (stays on the phone)
+  shared_preferences: ^2.2.0      # remembers 'fingerprint unlock is on' after app restart
+
+  # ---- Backend connection ----
+  flutter_secure_storage: 9.2.4  # JWT access + refresh token (NFR-3)
+
+  # ---- Uncomment ONLY when you reach that feature ----
+  # connectivity_plus: any          # internet check
+  # google_sign_in: any             # Google login
+  # sqflite: any                    # local drafts / history
+  # path_provider: any
+  # pdf: any                        # PDF report
+  # printing: any
+  # percent_indicator: any          # confidence bars
+  # firebase_messaging: any         # push messages (needs Firebase setup)
+  # freezed_annotation: any         # models + JSON (also dev: freezed, json_serializable, build_runner)
+  # json_annotation: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: any
+  # mocktail: any                   # testing (architecture doc 4.5)
+  # bloc_test: any
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/guides/
+    - assets/outlines/

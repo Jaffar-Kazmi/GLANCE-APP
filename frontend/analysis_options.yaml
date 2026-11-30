@@ -1,0 +1,6 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # TODO placeholder files are fine while building
+    unnecessary_late: false
