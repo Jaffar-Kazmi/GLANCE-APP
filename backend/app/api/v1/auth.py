@@ -343,7 +343,6 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     clinician.failed_attempts = 0
     clinician.locked_until = None
 
-    # Revoke all active refresh tokens after password reset
     now = _utcnow()
     db.query(RefreshToken).filter(
         RefreshToken.clinician_id == clinician.clinician_id,
