@@ -26,6 +26,7 @@ services:
     volumes:
       - .:/app
       - ./local_storage:/app/local_storage
+      - ../models:/app/models:ro
     depends_on:
       db:
         condition: service_healthy
