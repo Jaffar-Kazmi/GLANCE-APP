@@ -1,7 +1,9 @@
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -17,11 +19,13 @@ from app.db.models import (
     Clinician,
     VerificationCode,
     RefreshToken,
+    FeedbackReport,
     AuditLog,
     AccountStatusEnum,
     CodePurposeEnum,
 )
 from app.services.email_sender import get_email_sender, EmailSender
+from app.storage.image_storage import get_image_storage, ImageStorage
 from app.api.v1.schemas_auth import (
     SignupRequest,
     VerifyEmailRequest,
@@ -30,6 +34,9 @@ from app.api.v1.schemas_auth import (
     GoogleAuthRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    ChangePasswordRequest,
+    ProfileUpdateRequest,
+    FeedbackResponse,
     RefreshRequest,
     LogoutRequest,
     TokenResponse,
@@ -354,6 +361,36 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
     return {"message": "Password reset successfully. Please log in with your new password."}
 
+@router.post("/auth/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    db: Session = Depends(get_db),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    if not current_clinician.password_hash:
+        raise HTTPException(
+            status_code=400,
+            detail="This account uses Google Sign-In and does not have a local password.",
+        )
+
+    if not verify_password(payload.current_password, current_clinician.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="New password must be different from current password.")
+
+    current_clinician.password_hash = hash_password(payload.new_password)
+    now = _utcnow()
+    db.query(RefreshToken).filter(
+        RefreshToken.clinician_id == current_clinician.clinician_id,
+        RefreshToken.revoked_at.is_(None),
+    ).update({"revoked_at": now})
+
+    _log_audit(db, current_clinician.clinician_id, "PASSWORD_CHANGED", "clinicians", current_clinician.clinician_id)
+    db.commit()
+
+    return {"message": "Password changed successfully. Please log in again with your new password."}
+
 @router.post("/auth/refresh", response_model=TokenResponse)
 def refresh_session(payload: RefreshRequest, db: Session = Depends(get_db)):
     token_hash = hash_token_or_code(payload.refresh_token)
@@ -382,3 +419,77 @@ def logout(payload: LogoutRequest, db: Session = Depends(get_db)):
 @router.get("/me", response_model=ClinicianProfileResponse)
 def get_my_profile(current_clinician: Clinician = Depends(get_current_clinician)):
     return current_clinician
+
+@router.patch("/me", response_model=ClinicianProfileResponse)
+def update_my_profile(
+    payload: ProfileUpdateRequest,
+    db: Session = Depends(get_db),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    updated = False
+    if payload.full_name is not None:
+        current_clinician.full_name = payload.full_name.strip()
+        updated = True
+    if payload.push_enabled is not None:
+        current_clinician.push_enabled = payload.push_enabled
+        updated = True
+
+    if updated:
+        _log_audit(db, current_clinician.clinician_id, "PROFILE_UPDATED", "clinicians", current_clinician.clinician_id)
+        db.commit()
+        db.refresh(current_clinician)
+
+    return current_clinician
+
+@router.delete("/me")
+def deactivate_my_account(
+    db: Session = Depends(get_db),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    now = _utcnow()
+    current_clinician.status = AccountStatusEnum.deactivated
+    current_clinician.deactivated_at = now
+
+    db.query(RefreshToken).filter(
+        RefreshToken.clinician_id == current_clinician.clinician_id,
+        RefreshToken.revoked_at.is_(None),
+    ).update({"revoked_at": now})
+
+    _log_audit(db, current_clinician.clinician_id, "ACCOUNT_DEACTIVATED", "clinicians", current_clinician.clinician_id)
+    db.commit()
+
+    return {"message": "Account deactivated successfully."}
+
+@router.post("/feedback", response_model=FeedbackResponse, status_code=status.HTTP_201_CREATED)
+async def submit_feedback(
+    message: str = Form(..., min_length=5, max_length=2000),
+    screenshot: Optional[UploadFile] = File(None),
+    db: Session = Depends(get_db),
+    storage: ImageStorage = Depends(get_image_storage),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    screenshot_key: Optional[str] = None
+    if screenshot is not None:
+        raw_bytes = await screenshot.read()
+        if raw_bytes:
+            screenshot_key = f"feedback/{current_clinician.clinician_id}/{uuid.uuid4().hex}.enc"
+            storage.save_encrypted(screenshot_key, raw_bytes)
+
+    report = FeedbackReport(
+        clinician_id=current_clinician.clinician_id,
+        message=message.strip(),
+        screenshot_key=screenshot_key,
+    )
+    db.add(report)
+    db.flush()
+
+    _log_audit(db, current_clinician.clinician_id, "FEEDBACK_SUBMITTED", "feedback_reports", report.report_id)
+    db.commit()
+    db.refresh(report)
+
+    return FeedbackResponse(
+        report_id=report.report_id,
+        message=report.message,
+        has_screenshot=bool(report.screenshot_key),
+        created_at=report.created_at,
+    )
