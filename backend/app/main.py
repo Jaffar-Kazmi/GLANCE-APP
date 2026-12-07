@@ -1,14 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
-from app.api.v1 import auth
 from app.core.config import settings
+from app.api.v1.auth import router as auth_router
+from app.api.v1.patients import router as patients_router
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version="1.3.0",
-    description="GLANCE Clinical Decision-Support Backend API",
-)
+app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,14 +14,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+app.include_router(patients_router)
 
-@app.get("/health", tags=["Health"])
+@app.get("/v1/health")
 def health_check():
     return {
-        "status": "ok",
-        "service": settings.APP_NAME,
-        "version": "1.3.0",
+        "status": "healthy",
+        "environment": settings.ENV,
+        "service": "GLANCE Backend API"
     }
-
-
-app.include_router(auth.router, prefix="/v1")
