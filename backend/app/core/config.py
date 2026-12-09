@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     AES_ENCRYPTION_KEY: str
     GOOGLE_CLIENT_ID: Optional[str] = None
+    FIREBASE_CREDENTIALS_PATH: Optional[str] = None
     STORAGE_BACKEND: str = "local"
     LOCAL_STORAGE_PATH: str = "/app/local_storage"
 

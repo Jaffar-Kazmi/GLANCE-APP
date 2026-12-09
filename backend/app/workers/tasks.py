@@ -18,6 +18,7 @@ from app.db.models import (
 )
 from app.storage.image_storage import get_image_storage
 from app.services.inference_client import get_inference_client
+from app.services.fcm_service import send_push_to_clinician
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,19 @@ def run_ai_screening_task(self, assessment_id_str: str):
             entity_id=str(assessment.assessment_id),
         ))
         db.commit()
+        if assessment.clinician:
+            send_push_to_clinician(
+                db=db,
+                clinician=assessment.clinician,
+                title="GLANCE Screening Complete",
+                body=f"AI screening results are ready for session {assessment.session_code}.",
+                data={
+                    "type": "assessment_completed",
+                    "assessment_id": str(assessment.assessment_id),
+                    "session_code": assessment.session_code,
+                    "risk_level": str(output["risk_level"]),
+                },
+            )
         logger.info(f"Completed AI screening job for assessment {assessment_id}")
         return {"status": "completed", "assessment_id": assessment_id_str}
 
