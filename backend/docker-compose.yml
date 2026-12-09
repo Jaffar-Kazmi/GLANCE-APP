@@ -15,6 +15,18 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: glance_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   api:
     build: .
     container_name: glance_backend_api
@@ -28,6 +40,24 @@ services:
       - ./local_storage:/app/local_storage
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    container_name: glance_worker
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app worker -B --loglevel=info
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - ./local_storage:/app/local_storage
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
 volumes:

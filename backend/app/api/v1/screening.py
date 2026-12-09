@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ from app.db.models import (
     AuditLog,
 )
 from app.storage.image_storage import get_image_storage, ImageStorage
-from app.services.inference_client import get_inference_client
+from app.workers.tasks import run_ai_screening_task
 
 router = APIRouter(prefix="/v1", tags=["AI Screening, History & Verdicts"])
 
@@ -83,78 +83,10 @@ class AssessmentHistoryItemOut(BaseModel):
     verdict_status: Optional[VerdictStatusEnum] = None
     created_at: datetime
 
-# --- Background Worker ---
-def _run_inference_job(assessment_id: UUID):
-    db = SessionLocal()
-    storage = get_image_storage()
-    client = get_inference_client()
-    try:
-        assessment = db.query(Assessment).filter(Assessment.assessment_id == assessment_id).first()
-        if not assessment:
-            return
-
-        surfaces_payload = {}
-        surface_map = {}
-        for img in assessment.surface_images:
-            raw_bytes = storage.load_decrypted(img.storage_key)
-            surfaces_payload[img.surface_type.value] = raw_bytes
-            surface_map[img.surface_type.value] = img
-
-        output = client.run_screening(surfaces_payload)
-
-        if assessment.ai_result:
-            db.delete(assessment.ai_result)
-            db.flush()
-
-        ai_res = AIScreeningResult(
-            assessment_id=assessment.assessment_id,
-            model_version=output["model_version"],
-            risk_level=encrypt_field(str(output["risk_level"])),
-            uncertainty=encrypt_field(str(output["uncertainty"])),
-            needs_referral=encrypt_field("true" if output["needs_referral"] else "false"),
-        )
-        db.add(ai_res)
-        db.flush()
-
-        for pred in output["predictions"]:
-            db.add(ConditionPrediction(
-                result_id=ai_res.result_id,
-                condition_code=pred["condition_code"],
-                risk_score=encrypt_field(str(pred["risk_score"])),
-                confidence=encrypt_field(str(pred["confidence"])),
-            ))
-
-        for s_name, s_data in output["surfaces"].items():
-            img_row = surface_map.get(s_name)
-            if not img_row:
-                continue
-            img_row.uncertainty = encrypt_field(str(s_data["surface_uncertainty"]))
-            hm_key = f"heatmaps/{assessment.assessment_id}/{s_name}_{uuid.uuid4().hex}.enc"
-            storage.save_encrypted(hm_key, s_data["heatmap_png"])
-
-            db.add(ImageHeatmap(
-                result_id=ai_res.result_id,
-                image_id=img_row.image_id,
-                heatmap_storage_key=hm_key,
-                surface_contribution=s_data["surface_contribution"],
-            ))
-
-        assessment.status = AssessmentStatusEnum.completed
-        db.commit()
-    except Exception:
-        db.rollback()
-        failed_a = db.query(Assessment).filter(Assessment.assessment_id == assessment_id).first()
-        if failed_a:
-            failed_a.status = AssessmentStatusEnum.failed
-            db.commit()
-    finally:
-        db.close()
-
 # --- Endpoints ---
 @router.post("/assessments/{assessment_id}/analyze", status_code=status.HTTP_202_ACCEPTED)
 def trigger_ai_analysis(
     assessment_id: UUID,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_clinician: Clinician = Depends(get_current_clinician),
 ):
@@ -182,11 +114,12 @@ def trigger_ai_analysis(
     ))
     db.commit()
 
-    background_tasks.add_task(_run_inference_job, assessment.assessment_id)
+    task = run_ai_screening_task.delay(str(assessment.assessment_id))
     return {
         "assessment_id": str(assessment.assessment_id),
+        "job_id": task.id,
         "status": "analyzing",
-        "message": "AI screening analysis started. Poll GET /v1/assessments/{id} for results.",
+        "message": "AI screening job dispatched to queue. Poll GET /v1/assessments/{id} for results.",
     }
 
 @router.get("/assessments/{assessment_id}", response_model=AssessmentDetailOut)
