@@ -22,6 +22,7 @@ from app.db.models import (
 )
 from app.storage.image_storage import get_image_storage, ImageStorage
 from app.workers.tasks import run_ai_screening_task
+from app.services.pdf_report import generate_assessment_pdf
 
 router = APIRouter(prefix="/v1", tags=["AI Screening, History & Verdicts"])
 
@@ -310,3 +311,86 @@ def get_decrypted_heatmap(
 
     png_bytes = storage.load_decrypted(hm.heatmap_storage_key)
     return Response(content=png_bytes, media_type="image/png")
+
+
+@router.get("/assessments/{assessment_id}/report.pdf")
+def download_assessment_pdf_report(
+    assessment_id: UUID,
+    db: Session = Depends(get_db),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    a = (
+        db.query(Assessment)
+        .filter(
+            Assessment.assessment_id == assessment_id,
+            Assessment.clinician_id == current_clinician.clinician_id,
+            Assessment.hidden_at.is_(None),
+        )
+        .first()
+    )
+    if not a:
+        raise HTTPException(status_code=404, detail="Assessment not found.")
+
+    if a.status != AssessmentStatusEnum.completed or not a.ai_result:
+        raise HTTPException(
+            status_code=400,
+            detail="PDF report can only be generated after AI screening analysis is completed.",
+        )
+
+    ai_data = {
+        "model_version": a.ai_result.model_version,
+        "risk_level": decrypt_field(a.ai_result.risk_level),
+        "uncertainty": float(decrypt_field(a.ai_result.uncertainty)),
+        "needs_referral": decrypt_field(a.ai_result.needs_referral).lower() == "true",
+        "predictions": [
+            {
+                "condition_code": p.condition_code,
+                "risk_score": float(decrypt_field(p.risk_score)),
+                "confidence": float(decrypt_field(p.confidence)),
+            }
+            for p in a.ai_result.predictions
+        ],
+        "surfaces": [
+            {
+                "surface_type": hm.surface_image.surface_type.value,
+                "surface_contribution": hm.surface_contribution,
+            }
+            for hm in a.ai_result.heatmaps
+        ],
+    }
+
+    verdict_data = None
+    if a.verdict:
+        verdict_data = {
+            "verdict_status": a.verdict.verdict_status.value,
+            "comment": decrypt_field(a.verdict.comment) if a.verdict.comment else None,
+            "decided_at": a.verdict.decided_at,
+        }
+
+    pdf_bytes = generate_assessment_pdf(
+        session_code=a.session_code,
+        created_at=a.created_at,
+        clinician_name=current_clinician.full_name,
+        patient_code=a.patient.patient_code,
+        patient_name=decrypt_field(a.patient.full_name),
+        patient_age=a.patient.age,
+        patient_sex=a.patient.sex.value,
+        ai_data=ai_data,
+        verdict_data=verdict_data,
+    )
+
+    db.add(AuditLog(
+        clinician_id=current_clinician.clinician_id,
+        action="PDF_REPORT_EXPORTED",
+        entity_type="assessments",
+        entity_id=str(a.assessment_id),
+    ))
+    db.commit()
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="GLANCE_{a.session_code}.pdf"'
+        },
+    )
