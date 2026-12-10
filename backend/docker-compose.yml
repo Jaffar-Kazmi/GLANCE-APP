@@ -38,6 +38,7 @@ services:
     volumes:
       - .:/app
       - ./local_storage:/app/local_storage
+      - ../models/validator_artifacts:/app/models/validator_artifacts:ro
     depends_on:
       db:
         condition: service_healthy
@@ -54,6 +55,7 @@ services:
     volumes:
       - .:/app
       - ./local_storage:/app/local_storage
+      - ../models/validator_artifacts:/app/models/validator_artifacts:ro
     depends_on:
       db:
         condition: service_healthy

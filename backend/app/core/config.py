@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     AES_ENCRYPTION_KEY: str
     GOOGLE_CLIENT_ID: Optional[str] = None
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
+    VALIDATOR_MODEL_DIR: Optional[str] = None
+    VALIDATOR_CONFIDENCE_THRESHOLD: Optional[float] = None
     STORAGE_BACKEND: str = "local"
     LOCAL_STORAGE_PATH: str = "/app/local_storage"
 
