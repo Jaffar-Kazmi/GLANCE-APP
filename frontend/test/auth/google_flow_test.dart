@@ -79,7 +79,7 @@ void main() {
     );
     await _drive(tester, continueWithGoogle(google: FakeGoogle('id-token'), api: api));
     await tester.pump();
-    expect(find.text('Google sign-in could not be verified.'), findsOneWidget);
+    expect(find.text('Google sign-in could not be verified. Please try again.'), findsOneWidget);
     expect(find.text('login'), findsOneWidget);
   });
 }

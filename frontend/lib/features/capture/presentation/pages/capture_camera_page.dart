@@ -132,7 +132,7 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
       setState(() {
         _error = (e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt')
             ? 'Camera permission is denied. Allow camera access in Settings, or choose a photo from the gallery.'
-            : 'Camera error: ${e.description ?? e.code}';
+            : 'The camera could not start. Close other camera apps and try again, or choose a photo from the gallery.';
       });
     }
   }

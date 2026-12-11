@@ -35,7 +35,7 @@ class _ExportReportButtonState extends State<ExportReportButton> {
         messenger.showSnackBar(SnackBar(content: Text('Saved to phone: $name')));
       }
     } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Export failed: ${e.message}')));
+      messenger.showSnackBar(SnackBar(content: Text('Could not create the report. ${e.message}')));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Could not create the PDF report. Please try again.')));
     } finally {

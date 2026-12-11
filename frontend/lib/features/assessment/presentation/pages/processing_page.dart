@@ -52,7 +52,7 @@ class _ProcessingPageState extends State<ProcessingPage> {
   Future<void> _run() async {
     final id = widget.session.assessmentId;
     if (id == null) {
-      _fail('This screening is not linked to the server. Please start a new screening.');
+      _fail('This screening could not be started. Please start a new screening.');
       return;
     }
     setState(() {

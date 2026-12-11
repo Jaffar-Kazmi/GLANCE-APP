@@ -103,7 +103,7 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
         return;
       }
       _failed.add(surface);
-      _snack('Upload failed: ${e.message}');
+      _snack('The photo did not upload. ${e.message}');
     } catch (_) {
       _failed.add(surface);
       _snack('Could not upload this photo. Tap retry.');
@@ -160,7 +160,7 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
       try {
         await _api.deleteImage(assessmentId: aid, surface: surface);
       } on ApiException catch (e) {
-        _snack('Could not delete the photo: ${e.message}');
+        _snack('Could not delete the photo. ${e.message}');
         return;
       }
     }

@@ -82,7 +82,7 @@ void main() {
     expect(
       () => ProfileRemoteDataSource(dio: dio).changePassword(currentPassword: 'x', newPassword: 'N3w!Pass'),
       throwsA(isA<ApiException>()
-          .having((e) => e.message, 'message', 'Current password is incorrect.')
+          .having((e) => e.message, 'message', 'Your current password is incorrect.')
           .having((e) => e.statusCode, 'status', 400)),
     );
   });

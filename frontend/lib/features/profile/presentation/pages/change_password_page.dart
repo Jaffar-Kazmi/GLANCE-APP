@@ -52,7 +52,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        if (e.message.toLowerCase().contains('current password')) _currentError = e.message;
+        if ((e.serverText ?? '').toLowerCase().contains('current password')) _currentError = e.message;
       });
       _formKey.currentState?.validate();
       AppSnackbar.show(context, e.message);

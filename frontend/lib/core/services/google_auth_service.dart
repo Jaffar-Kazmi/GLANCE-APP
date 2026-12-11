@@ -31,10 +31,8 @@ class GoogleAuthService {
 
   Future<String?> getIdToken() async {
     if (!GoogleConfig.isConfigured) {
-      throw const GoogleAuthFailure(
-        'Google sign-in is not configured. Build the app with '
-        '--dart-define=GOOGLE_SERVER_CLIENT_ID=<web client id>.',
-      );
+      // Developer detail: GOOGLE_SERVER_CLIENT_ID (Web client ID) is missing.
+      throw const GoogleAuthFailure('Google sign-in is not available in this version of the app.');
     }
     try {
       await _ensureInitialized();
@@ -47,9 +45,8 @@ class GoogleAuthService {
       final account = await _signIn.authenticate(scopeHint: const ['email', 'profile']);
       final token = account.authentication.idToken;
       if (token == null || token.isEmpty) {
-        throw const GoogleAuthFailure(
-          'Google did not return an ID token. Check GOOGLE_SERVER_CLIENT_ID (Web client ID).',
-        );
+        // Developer detail: no ID token, so check GOOGLE_SERVER_CLIENT_ID (Web client ID).
+        throw const GoogleAuthFailure('Google sign-in did not finish. Please try again.');
       }
       return token;
     } on GoogleSignInException catch (e) {
@@ -60,11 +57,10 @@ class GoogleAuthService {
         case GoogleSignInExceptionCode.clientConfigurationError:
         case GoogleSignInExceptionCode.providerConfigurationError:
           _init = null; // allow a retry after fixing the config
-          throw GoogleAuthFailure(
-            'Google sign-in is misconfigured (client ID / SHA-1). ${e.description ?? ''}'.trim(),
-          );
+          // Developer detail: client ID / SHA-1 mismatch in Google Cloud.
+          throw const GoogleAuthFailure('Google sign-in is not available right now. Please use email and password.');
         default:
-          throw GoogleAuthFailure(e.description ?? 'Google sign-in failed. Please try again.');
+          throw const GoogleAuthFailure('Google sign-in failed. Please try again.');
       }
     }
   }

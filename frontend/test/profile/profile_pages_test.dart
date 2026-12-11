@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
+import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/features/auth/data/models/clinician_model.dart';
 import 'package:glance_app/features/profile/data/datasources/remote/profile_remote_datasource.dart';
 import 'package:glance_app/features/profile/presentation/pages/change_password_page.dart';
@@ -45,7 +46,7 @@ void main() {
     await t.tap(find.byType(Switch).first);
     await _settle(t);
     expect(DemoStore.I.notifications.assessmentComplete, isTrue);
-    expect(find.text('Server error'), findsOneWidget);
+    expect(find.text(FriendlyErrors.serverError), findsOneWidget);
     await _finish(t);
   });
 
@@ -73,7 +74,7 @@ void main() {
     await t.enterText(fields.at(2), 'N3w!Password');
     await t.tap(find.text('Update password'));
     await _settle(t);
-    expect(find.text('Current password is incorrect.'), findsWidgets);
+    expect(find.text('Your current password is incorrect.'), findsWidgets);
     await _finish(t);
   });
 

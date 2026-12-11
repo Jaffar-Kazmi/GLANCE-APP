@@ -67,7 +67,7 @@ void _handleLoginError(ApiException e, String email) {
     _toast(s != null
         ? 'Account locked after 3 wrong passwords. Try again in ${_wait(s)}.'
         : e.message);
-  } else if (e.statusCode == 403 && e.message.toLowerCase().contains('verif')) {
+  } else if (e.statusCode == 403 && (e.serverText ?? e.message).toLowerCase().contains('verif')) {
     _toast('Please verify your email first.');
     navigatorKey.currentState?.push(
       MaterialPageRoute<void>(builder: (_) => buildVerifyPage(email, sendCodeOnOpen: true)),
