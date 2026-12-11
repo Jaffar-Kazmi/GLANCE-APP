@@ -2,7 +2,7 @@ import uuid
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, Float, Boolean, Text,
+    Column, String, Integer, Float, Boolean, Text, LargeBinary,
     DateTime, ForeignKey, Enum as SQLEnum, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -242,6 +242,16 @@ class ClinicianVerdict(Base):
     decided_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     assessment = relationship("Assessment", back_populates="verdict")
+
+
+class StoredBlob(Base):
+    """Encrypted image / heatmap bytes kept in the database (STORAGE_BACKEND=database),
+    for hosts whose disk is wiped on restart (free cloud tiers)."""
+    __tablename__ = "stored_blobs"
+
+    blob_key = Column(String(255), primary_key=True)
+    data = Column(LargeBinary, nullable=False)  # nonce + AES-256-GCM ciphertext
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class AuditLog(Base):

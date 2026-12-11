@@ -1,0 +1,48 @@
+# Render Blueprint: GLANCE API on the free plan.
+# Database: free Neon Postgres (Render's free Postgres expires after 30 days).
+services:
+  - type: web
+    name: glance-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: .
+    dockerfilePath: ./backend/Dockerfile.render
+    healthCheckPath: /v1/health
+    envVars:
+      - key: ENV
+        value: production
+      - key: PROJECT_NAME
+        value: GLANCE API
+      - key: DATABASE_URL
+        sync: false            # paste the Neon connection string
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: AES_ENCRYPTION_KEY
+        sync: false            # 32 random bytes, base64 (keep it forever, or old data cannot be decrypted)
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "15"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "7"
+      - key: TASK_RUNNER
+        value: inline          # no Redis/Celery on the free plan
+      - key: STORAGE_BACKEND
+        value: database        # free disk is wiped on restart; keep photos in Postgres
+      - key: VALIDATOR_MODEL_DIR
+        value: /app/models/validator_artifacts
+      - key: VALIDATOR_CONFIDENCE_THRESHOLD
+        value: "0.75"
+      - key: EMAIL_BACKEND
+        value: brevo           # free plan blocks SMTP ports; Brevo sends over HTTPS
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        value: glance.healthtech@gmail.com
+      - key: SMTP_FROM_NAME
+        value: GLANCE
+      - key: GOOGLE_CLIENT_IDS
+        value: 982291798560-lubvmfooj4uc5c1jv9ud9f2mil1jch3s.apps.googleusercontent.com
+      - key: GOOGLE_LOGIN_REQUIRES_EMAIL_CODE
+        value: "false"
+      - key: FIREBASE_CREDENTIALS_PATH
+        value: /etc/secrets/firebase.json   # upload as a Secret File named firebase.json

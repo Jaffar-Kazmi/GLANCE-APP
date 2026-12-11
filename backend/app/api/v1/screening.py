@@ -2,10 +2,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.deps import get_current_clinician
 from app.core.security import encrypt_field, decrypt_field
 from app.db.session import get_db, SessionLocal
@@ -96,6 +97,7 @@ class AssessmentHistoryItemOut(BaseModel):
 @router.post("/assessments/{assessment_id}/analyze", status_code=status.HTTP_202_ACCEPTED)
 def trigger_ai_analysis(
     assessment_id: UUID,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_clinician: Clinician = Depends(get_current_clinician),
 ):
@@ -123,10 +125,15 @@ def trigger_ai_analysis(
     ))
     db.commit()
 
-    task = run_ai_screening_task.delay(str(assessment.assessment_id))
+    if settings.TASK_RUNNER.lower() == "inline":
+        # No Redis/Celery: run the same job in this process after the response is sent.
+        background_tasks.add_task(run_ai_screening_task.apply, args=[str(assessment.assessment_id)])
+        job_id = f"inline-{assessment.assessment_id}"
+    else:
+        job_id = run_ai_screening_task.delay(str(assessment.assessment_id)).id
     return {
         "assessment_id": str(assessment.assessment_id),
-        "job_id": task.id,
+        "job_id": job_id,
         "status": "analyzing",
         "message": "AI screening job dispatched to queue. Poll GET /v1/assessments/{id} for results.",
     }
@@ -325,7 +332,10 @@ def get_decrypted_heatmap(
     if not hm or hm.result.assessment.clinician_id != current_clinician.clinician_id:
         raise HTTPException(status_code=404, detail="Heatmap not found.")
 
-    png_bytes = storage.load_decrypted(hm.heatmap_storage_key)
+    try:
+        png_bytes = storage.load_decrypted(hm.heatmap_storage_key)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Heatmap image is no longer available.")
     return Response(content=png_bytes, media_type="image/png")
 
 

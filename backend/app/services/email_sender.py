@@ -104,8 +104,52 @@ class SmtpEmailSender(EmailSender):
             raise EmailDeliveryError("Could not send the e-mail.") from exc
 
 
+class BrevoEmailSender(EmailSender):
+    """HTTPS e-mail through Brevo's transactional API (free plan: 300 e-mails/day).
+
+    Used where outbound SMTP is blocked. The sender address must be verified in
+    Brevo > Senders, domains & dedicated IPs > Senders.
+    """
+
+    API_URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(self, cfg=settings):
+        self.cfg = cfg
+
+    def payload(self, to_email: str, code: str, purpose: str) -> dict:
+        subject, text, html = render_code_email(purpose, code)
+        return {
+            "sender": {"name": self.cfg.SMTP_FROM_NAME, "email": self.cfg.SMTP_FROM_EMAIL},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "textContent": text,
+            "htmlContent": html,
+        }
+
+    def send_verification_code(self, to_email: str, code: str, purpose: str) -> None:
+        if not self.cfg.BREVO_API_KEY:
+            raise EmailDeliveryError("BREVO_API_KEY is not set.")
+        import httpx
+
+        try:
+            resp = httpx.post(
+                self.API_URL,
+                json=self.payload(to_email, code, purpose),
+                headers={"api-key": self.cfg.BREVO_API_KEY, "accept": "application/json"},
+                timeout=self.cfg.SMTP_TIMEOUT_SECONDS,
+            )
+        except httpx.HTTPError as exc:
+            logger.exception("Brevo request for %s code failed", purpose)
+            raise EmailDeliveryError("Could not send the e-mail.") from exc
+        if resp.status_code >= 300:
+            logger.error("Brevo refused the %s e-mail: HTTP %s %s", purpose, resp.status_code, resp.text[:300])
+            raise EmailDeliveryError("Could not send the e-mail.")
+
+
 def get_email_sender() -> EmailSender:
     backend = (settings.EMAIL_BACKEND or "auto").lower()
+    if backend == "brevo" or (backend == "auto" and settings.BREVO_API_KEY):
+        return BrevoEmailSender()
     if backend == "smtp" or (backend == "auto" and settings.SMTP_PASSWORD):
         return SmtpEmailSender()
     return ConsoleEmailSender()

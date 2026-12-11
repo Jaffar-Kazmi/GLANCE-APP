@@ -9,6 +9,13 @@ from app.api.v1.notifications import router as notifications_router
 
 app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0")
 
+if settings.DATABASE_URL.startswith("sqlite"):
+    # No-Docker setup: SQLite has no Alembic run, so create the tables on start.
+    from app.db import models  # noqa: F401  (registers every table)
+    from app.db.session import Base, engine
+
+    Base.metadata.create_all(bind=engine)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

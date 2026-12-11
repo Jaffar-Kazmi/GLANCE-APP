@@ -84,3 +84,44 @@ def test_backend_selection(monkeypatch, backend, password, expected):
 def test_every_purpose_has_copy(purpose):
     subject, text, html = es.render_code_email(purpose, "654321")
     assert "GLANCE" in subject and "654321" in text and "654321" in html
+
+
+# ---------------------------------------------------------------- Brevo (HTTPS) sender
+class _BrevoResp:
+    def __init__(self, status_code, text=""):
+        self.status_code, self.text = status_code, text
+
+
+def test_brevo_sends_from_configured_sender(monkeypatch):
+    calls = []
+    monkeypatch.setattr(settings, "BREVO_API_KEY", "xkeysib-test")
+    monkeypatch.setattr(settings, "SMTP_FROM_EMAIL", "glance.healthtech@gmail.com")
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda url, json, headers, timeout: calls.append((url, json, headers)) or _BrevoResp(201))
+    es.BrevoEmailSender().send_verification_code("doc@example.com", "123456", "password_reset")
+    url, body, headers = calls[0]
+    assert url == "https://api.brevo.com/v3/smtp/email"
+    assert headers["api-key"] == "xkeysib-test"
+    assert body["sender"]["email"] == "glance.healthtech@gmail.com"
+    assert body["to"] == [{"email": "doc@example.com"}]
+    assert "123456" in body["textContent"] and "123456" in body["htmlContent"]
+
+
+def test_brevo_error_becomes_delivery_error(monkeypatch):
+    monkeypatch.setattr(settings, "BREVO_API_KEY", "k")
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _BrevoResp(401, "unauthorized"))
+    with pytest.raises(es.EmailDeliveryError):
+        es.BrevoEmailSender().send_verification_code("doc@example.com", "123456", "signup")
+    monkeypatch.setattr(settings, "BREVO_API_KEY", None)
+    with pytest.raises(es.EmailDeliveryError):
+        es.BrevoEmailSender().send_verification_code("doc@example.com", "123456", "signup")
+
+
+def test_brevo_selected_when_configured(monkeypatch):
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "brevo")
+    assert isinstance(es.get_email_sender(), es.BrevoEmailSender)
+    monkeypatch.setattr(settings, "EMAIL_BACKEND", "auto")
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", None)
+    monkeypatch.setattr(settings, "BREVO_API_KEY", "k")
+    assert isinstance(es.get_email_sender(), es.BrevoEmailSender)

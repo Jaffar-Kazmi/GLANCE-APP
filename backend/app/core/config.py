@@ -6,6 +6,9 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "GLANCE API"
     DATABASE_URL: str
     REDIS_URL: str = "redis://redis:6379/0"
+    # "celery" = AI jobs go to Redis/Celery (Docker). "inline" = run them inside the
+    # API process, no Redis needed (Windows / no-Docker setup).
+    TASK_RUNNER: str = "celery"
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
@@ -30,6 +33,9 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "glance.health@gmail.com"
     SMTP_FROM_NAME: str = "GLANCE"
     SMTP_TIMEOUT_SECONDS: float = 15.0
+    # EMAIL_BACKEND=brevo: send over HTTPS with Brevo's API (for hosts that block
+    # SMTP ports, e.g. Render's free tier). Sender = SMTP_FROM_EMAIL, verified in Brevo.
+    BREVO_API_KEY: Optional[str] = None
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
     VALIDATOR_MODEL_DIR: Optional[str] = None
     VALIDATOR_CONFIDENCE_THRESHOLD: Optional[float] = None

@@ -47,5 +47,52 @@ class LocalEncryptedImageStorage(ImageStorage):
         if full_path.exists():
             full_path.unlink()
 
+class DatabaseEncryptedImageStorage(ImageStorage):
+    """Same AES-256-GCM encryption, but the bytes live in the stored_blobs table.
+
+    Use on hosts with no persistent disk (STORAGE_BACKEND=database).
+    """
+
+    def __init__(self, session_factory=None):
+        if session_factory is None:
+            from app.db.session import SessionLocal
+            session_factory = SessionLocal
+        self._sf = session_factory
+
+    def save_encrypted(self, relative_key: str, raw_bytes: bytes) -> str:
+        from app.db.models import StoredBlob
+        nonce = os.urandom(12)
+        blob = nonce + _aesgcm.encrypt(nonce, raw_bytes, None)
+        db = self._sf()
+        try:
+            db.merge(StoredBlob(blob_key=relative_key, data=blob))
+            db.commit()
+        finally:
+            db.close()
+        return relative_key
+
+    def load_decrypted(self, relative_key: str) -> bytes:
+        from app.db.models import StoredBlob
+        db = self._sf()
+        try:
+            row = db.get(StoredBlob, relative_key)
+            if row is None:
+                raise FileNotFoundError(relative_key)
+            data = bytes(row.data)
+        finally:
+            db.close()
+        return _aesgcm.decrypt(data[:12], data[12:], None)
+
+    def delete_file(self, relative_key: str) -> None:
+        from app.db.models import StoredBlob
+        db = self._sf()
+        try:
+            db.query(StoredBlob).filter(StoredBlob.blob_key == relative_key).delete()
+            db.commit()
+        finally:
+            db.close()
+
 def get_image_storage() -> ImageStorage:
+    if (settings.STORAGE_BACKEND or "local").lower() == "database":
+        return DatabaseEncryptedImageStorage()
     return LocalEncryptedImageStorage()
