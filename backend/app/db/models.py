@@ -66,6 +66,7 @@ class Clinician(Base):
     institution = Column(String(160), nullable=True)
     push_enabled = Column(Boolean, default=True, nullable=False)  # FR-1.18 completion alerts
     draft_reminders_enabled = Column(Boolean, default=True, server_default=true(), nullable=False)
+    last_draft_reminder_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(SQLEnum(AccountStatusEnum), default=AccountStatusEnum.active, nullable=False)
     deactivated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

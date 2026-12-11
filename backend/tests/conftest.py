@@ -40,12 +40,18 @@ JPEG = b"\xff\xd8\xff\xe0" + b"fake-jpeg-bytes" * 10
 class CapturingEmailSender(EmailSender):
     def __init__(self):
         self.sent: List[dict] = []
+        self.notices: List[dict] = []
         self.fail = False
 
     def send_verification_code(self, to_email, code, purpose):
         if self.fail:
             raise EmailDeliveryError("smtp down")
         self.sent.append({"to": to_email, "code": code, "purpose": purpose})
+
+    def send_notice(self, to_email, kind, name=None):
+        if self.fail:
+            raise EmailDeliveryError("smtp down")
+        self.notices.append({"to": to_email, "kind": kind, "name": name})
 
     def last_code(self, to_email: Optional[str] = None, purpose: Optional[str] = None) -> str:
         for m in reversed(self.sent):

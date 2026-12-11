@@ -30,6 +30,15 @@ app.include_router(assessments_router)
 app.include_router(screening_router)
 app.include_router(notifications_router)
 
+
+@app.on_event("startup")
+def _start_background_jobs():
+    # Celery beat runs these when TASK_RUNNER=celery; inline mode runs them in-process.
+    if settings.TASK_RUNNER.lower() == "inline" and settings.INLINE_SCHEDULER_ENABLED:
+        from app.workers.inline_scheduler import start_inline_scheduler
+
+        start_inline_scheduler()
+
 @app.get("/v1/health")
 def health_check():
     return {

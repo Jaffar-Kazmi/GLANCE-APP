@@ -167,3 +167,18 @@ def purge_expired_deactivated_accounts():
         raise
     finally:
         db.close()
+
+
+@celery_app.task(name="app.workers.tasks.send_draft_reminders_task")
+def send_draft_reminders_task():
+    """Hourly: push a reminder to clinicians with drafts older than a day (once per day)."""
+    from app.services.draft_reminders import send_draft_reminders
+
+    db = SessionLocal()
+    try:
+        return send_draft_reminders(db)
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

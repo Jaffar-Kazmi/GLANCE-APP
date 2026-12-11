@@ -1,4 +1,5 @@
-"""Delivery of 6-digit e-mail codes (sign-up verification, Google sign-in, password reset).
+"""Delivery of 6-digit e-mail codes (sign-up verification, Google sign-in, password reset)
+and confirmation e-mails (welcome, password changed, account deactivated).
 
 Production sends through Gmail SMTP from glance.health@gmail.com. Gmail needs an
 App Password (Google Account > Security > 2-Step Verification > App passwords)
@@ -47,10 +48,65 @@ def render_code_email(purpose: str, code: str) -> tuple[str, str, str]:
     return subject, text, html
 
 
+# kind -> (subject, headline, body paragraph)
+_NOTICE_COPY = {
+    "account_confirmed": (
+        "Welcome to GLANCE - your account is confirmed",
+        "Your account is ready",
+        "Your e-mail address is confirmed and your GLANCE account is active. You can now sign in and start screening.",
+    ),
+    "password_changed": (
+        "Your GLANCE password was changed",
+        "Password changed",
+        "The password for your GLANCE account was just changed, and you were signed out on your other devices. "
+        "If this wasn't you, reset your password right away from the GLANCE sign-in screen.",
+    ),
+    "account_deactivated": (
+        "Your GLANCE account was deactivated",
+        "Account deactivated",
+        "Your GLANCE account has been deactivated. If you sign in again within 30 days it will be restored. "
+        "After 30 days your account and its screenings are permanently deleted.",
+    ),
+}
+
+
+def render_notice_email(kind: str, name: str | None = None) -> tuple[str, str, str]:
+    """Returns (subject, plain text, html) for a confirmation e-mail (no code)."""
+    subject, headline, body = _NOTICE_COPY[kind]
+    greeting = f"Hi {name}," if name else "Hi,"
+    text = f"{greeting}\n\n{body}\n\n- GLANCE"
+    html = f"""<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto">
+  <h2 style="color:#0F4C81">GLANCE</h2>
+  <h3>{headline}</h3>
+  <p>{greeting}</p>
+  <p>{body}</p>
+  <p style="color:#666;font-size:12px">This is an automatic message from GLANCE.</p>
+</div>"""
+    return subject, text, html
+
+
 class EmailSender(ABC):
     @abstractmethod
     def send_verification_code(self, to_email: str, code: str, purpose: str) -> None:
         """Raises EmailDeliveryError when the code could not be delivered."""
+
+    def send_notice(self, to_email: str, kind: str, name: str | None = None) -> None:
+        """Confirmation e-mail (welcome, password changed, ...). Raises EmailDeliveryError."""
+        subject, text, html = render_notice_email(kind, name)
+        self.deliver(to_email, subject, text, html)
+
+    def deliver(self, to_email: str, subject: str, text: str, html: str) -> None:
+        raise EmailDeliveryError(f"{type(self).__name__} cannot send notices.")
+
+
+def send_notice_safely(sender: EmailSender, to_email: str, kind: str, name: str | None = None) -> bool:
+    """Best effort: a confirmation e-mail must never fail the request that triggered it."""
+    try:
+        sender.send_notice(to_email, kind, name)
+        return True
+    except Exception:
+        logger.exception("Sending the %s e-mail failed", kind)
+        return False
 
 
 class ConsoleEmailSender(EmailSender):
@@ -62,6 +118,9 @@ class ConsoleEmailSender(EmailSender):
         print(f"[GLANCE EMAIL] 6-Digit Code: {code} (Valid for {CODE_TTL_MINUTES} mins)")
         print(f"==========================================\n", flush=True)
 
+    def deliver(self, to_email: str, subject: str, text: str, html: str) -> None:
+        print(f"\n[GLANCE EMAIL] To: {to_email}\n[GLANCE EMAIL] Subject: {subject}\n{text}\n", flush=True)
+
 
 class SmtpEmailSender(EmailSender):
     """Sends from glance.health@gmail.com through Gmail SMTP (STARTTLS on 587, SSL on 465)."""
@@ -71,6 +130,9 @@ class SmtpEmailSender(EmailSender):
 
     def build_message(self, to_email: str, code: str, purpose: str) -> EmailMessage:
         subject, text, html = render_code_email(purpose, code)
+        return self._message(to_email, subject, text, html)
+
+    def _message(self, to_email: str, subject: str, text: str, html: str) -> EmailMessage:
         msg = EmailMessage()
         msg["From"] = formataddr((self.cfg.SMTP_FROM_NAME, self.cfg.SMTP_FROM_EMAIL))
         msg["To"] = to_email
@@ -80,9 +142,14 @@ class SmtpEmailSender(EmailSender):
         return msg
 
     def send_verification_code(self, to_email: str, code: str, purpose: str) -> None:
+        self._send(self.build_message(to_email, code, purpose), purpose)
+
+    def deliver(self, to_email: str, subject: str, text: str, html: str) -> None:
+        self._send(self._message(to_email, subject, text, html), "notice")
+
+    def _send(self, msg: EmailMessage, purpose: str) -> None:
         if not self.cfg.SMTP_PASSWORD:
             raise EmailDeliveryError("SMTP_PASSWORD is not set (Gmail App Password for glance.health@gmail.com).")
-        msg = self.build_message(to_email, code, purpose)
         ctx = ssl.create_default_context()
         try:
             if self.cfg.SMTP_PORT == 465:
@@ -118,6 +185,9 @@ class BrevoEmailSender(EmailSender):
 
     def payload(self, to_email: str, code: str, purpose: str) -> dict:
         subject, text, html = render_code_email(purpose, code)
+        return self._payload(to_email, subject, text, html)
+
+    def _payload(self, to_email: str, subject: str, text: str, html: str) -> dict:
         return {
             "sender": {"name": self.cfg.SMTP_FROM_NAME, "email": self.cfg.SMTP_FROM_EMAIL},
             "to": [{"email": to_email}],
@@ -127,6 +197,12 @@ class BrevoEmailSender(EmailSender):
         }
 
     def send_verification_code(self, to_email: str, code: str, purpose: str) -> None:
+        self._post(self.payload(to_email, code, purpose), purpose)
+
+    def deliver(self, to_email: str, subject: str, text: str, html: str) -> None:
+        self._post(self._payload(to_email, subject, text, html), "notice")
+
+    def _post(self, body: dict, purpose: str) -> None:
         if not self.cfg.BREVO_API_KEY:
             raise EmailDeliveryError("BREVO_API_KEY is not set.")
         import httpx
@@ -134,7 +210,7 @@ class BrevoEmailSender(EmailSender):
         try:
             resp = httpx.post(
                 self.API_URL,
-                json=self.payload(to_email, code, purpose),
+                json=body,
                 headers={"api-key": self.cfg.BREVO_API_KEY, "accept": "application/json"},
                 timeout=self.cfg.SMTP_TIMEOUT_SECONDS,
             )

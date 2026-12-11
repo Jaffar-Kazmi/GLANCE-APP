@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     # "celery" = AI jobs go to Redis/Celery (Docker). "inline" = run them inside the
     # API process, no Redis needed (Windows / no-Docker setup).
     TASK_RUNNER: str = "celery"
+    # Draft reminders: push once a day when a draft is older than this many hours.
+    DRAFT_REMINDER_AFTER_HOURS: int = 24
+    # TASK_RUNNER=inline has no Celery beat: run the hourly/daily jobs in the API process.
+    INLINE_SCHEDULER_ENABLED: bool = True
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15

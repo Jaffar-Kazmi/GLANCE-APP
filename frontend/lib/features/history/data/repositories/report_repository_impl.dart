@@ -22,8 +22,8 @@ class ReportExporter {
     DateTime Function()? now,
   })  : _api = api ?? ResultRemoteDataSource(),
         _loadAsset = loadAsset ?? rootBundle.load,
-        _share = share ?? _systemShare,
-        _save = save ?? _systemSave,
+        _share = share ?? systemShare,
+        _save = save ?? systemSave,
         _now = now ?? DateTime.now;
 
   final ResultRemoteDataSource _api;
@@ -32,13 +32,13 @@ class ReportExporter {
   final Future<String?> Function(Uint8List bytes, String filename) _save;
   final DateTime Function() _now;
 
-  static Future<void> _systemShare(Uint8List bytes, String filename) async {
+  static Future<void> systemShare(Uint8List bytes, String filename) async {
     await Printing.sharePdf(bytes: bytes, filename: filename);
   }
 
   /// "Save to phone": the system save dialog (Android: Downloads by default,
   /// iOS: Files). Returns where it was saved, or null if the user cancelled.
-  static Future<String?> _systemSave(Uint8List bytes, String filename) {
+  static Future<String?> systemSave(Uint8List bytes, String filename) {
     return FlutterFileDialog.saveFile(
       params: SaveFileDialogParams(data: bytes, fileName: filename, mimeTypesFilter: const ['application/pdf']),
     );

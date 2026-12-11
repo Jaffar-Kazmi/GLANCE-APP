@@ -5,6 +5,7 @@ import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/core/utils/risk_ui.dart';
 import 'package:glance_app/features/history/data/history_store.dart';
+import 'package:glance_app/features/history/presentation/pages/patient_visits_page.dart';
 import 'package:glance_app/features/history/presentation/widgets/export_button.dart';
 import 'package:glance_app/features/result/data/datasources/remote/result_remote_datasource.dart';
 import 'package:glance_app/features/result/data/models/screening_result_model.dart';
@@ -125,7 +126,21 @@ class _ResultsPageState extends State<ResultsPage> {
       padding: const EdgeInsets.all(20),
       children: [
         _HeaderCard(detail: d),
-        const SizedBox(height: 20),
+        if (d.patientCode.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('results-patient-visits'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PatientVisitsPage(patientCode: d.patientCode, patientName: d.patientName),
+                ),
+              ),
+              icon: const Icon(Icons.history_rounded),
+              label: const Text('All visits of this patient'),
+            ),
+          ),
+        const SizedBox(height: 12),
         if (ai == null)
           const Text('The AI result is not available for this screening yet.',
               style: TextStyle(color: AppColors.textSecondary))
@@ -218,7 +233,12 @@ class _HeaderCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(risk.label, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: risk.color)),
           const SizedBox(height: 6),
-          Text(risk.recommendation, style: const TextStyle(height: 1.4, color: AppColors.textPrimary)),
+          const Text('Recommended clinical action',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.textSecondary)),
+          const SizedBox(height: 2),
+          Text(risk.recommendation,
+              key: const ValueKey('clinical-action'),
+              style: const TextStyle(height: 1.4, color: AppColors.textPrimary)),
           if (ai != null) ...[
             const SizedBox(height: 12),
             Wrap(

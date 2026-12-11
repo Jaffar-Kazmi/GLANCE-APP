@@ -25,7 +25,13 @@ from app.db.models import (
     AccountStatusEnum,
     CodePurposeEnum,
 )
-from app.services.email_sender import get_email_sender, EmailSender, EmailDeliveryError, CODE_TTL_MINUTES
+from app.services.email_sender import (
+    get_email_sender,
+    EmailSender,
+    EmailDeliveryError,
+    CODE_TTL_MINUTES,
+    send_notice_safely,
+)
 from app.storage.image_storage import get_image_storage, ImageStorage
 from app.api.v1.schemas_auth import (
     SignupRequest,
@@ -243,7 +249,11 @@ def signup(
     return {"message": "Account created. Please enter the 6-digit verification code sent to your email.", "email": clinician.email}
 
 @router.post("/auth/verify-email")
-def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
+def verify_email(
+    payload: VerifyEmailRequest,
+    db: Session = Depends(get_db),
+    email_sender: EmailSender = Depends(get_email_sender),
+):
     clinician = db.query(Clinician).filter(Clinician.email == payload.email.lower()).first()
     if not clinician:
         raise HTTPException(status_code=404, detail="Account not found.")
@@ -253,6 +263,7 @@ def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
     clinician.email_verified = True
     _log_audit(db, clinician.clinician_id, "EMAIL_VERIFIED", "clinicians", clinician.clinician_id)
     db.commit()
+    send_notice_safely(email_sender, clinician.email, "account_confirmed", clinician.full_name)
 
     return {"message": "Email verified successfully. You can now log in."}
 
@@ -437,7 +448,11 @@ def forgot_password(
     return {"message": "If an account exists with this email, a 6-digit password reset code has been sent."}
 
 @router.post("/auth/reset-password")
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+    email_sender: EmailSender = Depends(get_email_sender),
+):
     clinician = db.query(Clinician).filter(Clinician.email == payload.email.lower()).first()
     if not clinician:
         raise HTTPException(status_code=400, detail="Invalid or expired password reset code.")
@@ -466,6 +481,7 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
 
     _log_audit(db, clinician.clinician_id, "PASSWORD_RESET_COMPLETED", "clinicians", clinician.clinician_id)
     db.commit()
+    send_notice_safely(email_sender, clinician.email, "password_changed", clinician.full_name)
 
     return {"message": "Password reset successfully. Please log in with your new password."}
 
@@ -474,6 +490,7 @@ def change_password(
     payload: ChangePasswordRequest,
     db: Session = Depends(get_db),
     current_clinician: Clinician = Depends(get_current_clinician),
+    email_sender: EmailSender = Depends(get_email_sender),
 ):
     if not current_clinician.password_hash:
         raise HTTPException(
@@ -496,6 +513,7 @@ def change_password(
 
     _log_audit(db, current_clinician.clinician_id, "PASSWORD_CHANGED", "clinicians", current_clinician.clinician_id)
     db.commit()
+    send_notice_safely(email_sender, current_clinician.email, "password_changed", current_clinician.full_name)
 
     return {"message": "Password changed successfully. Please log in again with your new password."}
 
@@ -564,6 +582,7 @@ def deactivate_my_account(
     payload: Optional[DeleteAccountRequest] = None,
     db: Session = Depends(get_db),
     current_clinician: Clinician = Depends(get_current_clinician),
+    email_sender: EmailSender = Depends(get_email_sender),
 ):
     """FR-1.19/1.20: deactivate now; the worker purges after 30 days without a login.
 
@@ -585,6 +604,7 @@ def deactivate_my_account(
 
     _log_audit(db, current_clinician.clinician_id, "ACCOUNT_DEACTIVATED", "clinicians", current_clinician.clinician_id)
     db.commit()
+    send_notice_safely(email_sender, current_clinician.email, "account_deactivated", current_clinician.full_name)
 
     return {"message": "Account deactivated successfully."}
 
