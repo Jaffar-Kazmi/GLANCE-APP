@@ -16,6 +16,7 @@ from app.db.models import (
     ConditionPrediction,
     ImageHeatmap,
     ClinicianVerdict,
+    SurfaceImage,
     AssessmentStatusEnum,
     VerdictStatusEnum,
     AuditLog,
@@ -61,6 +62,11 @@ class VerdictOut(BaseModel):
     comment: Optional[str]
     decided_at: datetime
 
+class UploadedSurfaceOut(BaseModel):
+    image_id: UUID
+    surface_type: str
+    image_url: str
+
 class AssessmentDetailOut(BaseModel):
     assessment_id: UUID
     session_code: str
@@ -73,6 +79,8 @@ class AssessmentDetailOut(BaseModel):
     created_at: datetime
     ai_result: Optional[AIResultOut] = None
     verdict: Optional[VerdictOut] = None
+    # Photos stored for this session (lets the app resume a draft and build the PDF).
+    uploaded_surfaces: List[UploadedSurfaceOut] = []
 
 class AssessmentHistoryItemOut(BaseModel):
     assessment_id: UUID
@@ -190,6 +198,14 @@ def get_assessment_detail(
         created_at=a.created_at,
         ai_result=ai_out,
         verdict=verdict_out,
+        uploaded_surfaces=[
+            UploadedSurfaceOut(
+                image_id=img.image_id,
+                surface_type=img.surface_type.value,
+                image_url=f"/v1/images/{img.image_id}",
+            )
+            for img in a.surface_images
+        ],
     )
 
 @router.get("/assessments", response_model=List[AssessmentHistoryItemOut])
@@ -312,6 +328,37 @@ def get_decrypted_heatmap(
     png_bytes = storage.load_decrypted(hm.heatmap_storage_key)
     return Response(content=png_bytes, media_type="image/png")
 
+
+def _image_media_type(data: bytes) -> str:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "application/octet-stream"
+
+@router.get("/images/{image_id}")
+def get_decrypted_surface_image(
+    image_id: UUID,
+    db: Session = Depends(get_db),
+    storage: ImageStorage = Depends(get_image_storage),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    """Original surface photo for the owning clinician (results screen and PDF export, FR-1.42)."""
+    img = db.query(SurfaceImage).filter(SurfaceImage.image_id == image_id).first()
+    if (
+        not img
+        or img.assessment.clinician_id != current_clinician.clinician_id
+        or img.assessment.hidden_at is not None
+    ):
+        raise HTTPException(status_code=404, detail="Image not found.")
+
+    try:
+        data = storage.load_decrypted(img.storage_key)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Image not found.")
+    return Response(content=data, media_type=_image_media_type(data), headers={"Cache-Control": "no-store"})
 
 @router.get("/assessments/{assessment_id}/report.pdf")
 def download_assessment_pdf_report(

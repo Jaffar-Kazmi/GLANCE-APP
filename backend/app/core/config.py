@@ -12,6 +12,24 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     AES_ENCRYPTION_KEY: str
     GOOGLE_CLIENT_ID: Optional[str] = None
+    # Extra accepted OAuth client IDs (comma-separated): e.g. Web + Android + iOS.
+    # The ID token's "aud" must match GOOGLE_CLIENT_ID or one of these.
+    GOOGLE_CLIENT_IDS: Optional[str] = None
+    # FR-1.4: when true, "Continue with Google" is followed by a 6-digit e-mail
+    # code (POST /v1/auth/google answers 202, then /v1/auth/google/verify).
+    GOOGLE_LOGIN_REQUIRES_EMAIL_CODE: bool = False
+
+    # E-mail delivery (verification + password reset codes).
+    # EMAIL_BACKEND: "smtp" sends through Gmail; "console" prints codes (local dev);
+    # "auto" uses SMTP whenever SMTP_PASSWORD is set.
+    EMAIL_BACKEND: str = "auto"
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = "glance.health@gmail.com"
+    SMTP_PASSWORD: Optional[str] = None  # Gmail App Password, never committed
+    SMTP_FROM_EMAIL: str = "glance.health@gmail.com"
+    SMTP_FROM_NAME: str = "GLANCE"
+    SMTP_TIMEOUT_SECONDS: float = 15.0
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
     VALIDATOR_MODEL_DIR: Optional[str] = None
     VALIDATOR_CONFIDENCE_THRESHOLD: Optional[float] = None
@@ -19,5 +37,12 @@ class Settings(BaseSettings):
     LOCAL_STORAGE_PATH: str = "/app/local_storage"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @property
+    def google_audiences(self) -> set[str]:
+        ids = {self.GOOGLE_CLIENT_ID} if self.GOOGLE_CLIENT_ID else set()
+        if self.GOOGLE_CLIENT_IDS:
+            ids.update(x.strip() for x in self.GOOGLE_CLIENT_IDS.split(",") if x.strip())
+        return ids
 
 settings = Settings()

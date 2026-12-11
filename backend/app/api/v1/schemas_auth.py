@@ -27,7 +27,7 @@ class SignupRequest(BaseModel):
 
 class VerifyEmailRequest(BaseModel):
     email: EmailStr
-    code: str = Field(..., min_length=6, max_length=6)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 class ResendCodeRequest(BaseModel):
     email: EmailStr
@@ -41,12 +41,20 @@ class GoogleAuthRequest(BaseModel):
     id_token: str = Field(..., min_length=10)
     device_name: str | None = "Flutter Mobile App"
 
+class GoogleVerifyRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    device_name: str | None = "Flutter Mobile App"
+
+class GoogleResendRequest(BaseModel):
+    email: EmailStr
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 class ResetPasswordRequest(BaseModel):
     email: EmailStr
-    code: str = Field(..., min_length=6, max_length=6)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(..., min_length=8, max_length=128)
 
     @field_validator("new_password")
@@ -65,7 +73,11 @@ class ChangePasswordRequest(BaseModel):
 
 class ProfileUpdateRequest(BaseModel):
     full_name: Optional[str] = Field(None, min_length=2, max_length=120)
-    push_enabled: Optional[bool] = None
+    phone: Optional[str] = Field(None, max_length=30)
+    designation: Optional[str] = Field(None, max_length=120)
+    institution: Optional[str] = Field(None, max_length=160)
+    push_enabled: Optional[bool] = None            # FR-1.18: assessment completion alerts
+    draft_reminders_enabled: Optional[bool] = None # FR-1.18: draft reminders
 
 class FeedbackResponse(BaseModel):
     report_id: UUID
@@ -90,7 +102,13 @@ class ClinicianProfileResponse(BaseModel):
     full_name: str
     email: EmailStr
     email_verified: bool
+    phone: Optional[str] = None
+    designation: Optional[str] = None
+    institution: Optional[str] = None
     push_enabled: bool
+    draft_reminders_enabled: bool = True
+    has_password: bool = True
+    status: str = "active"
     created_at: datetime
 
     class Config:

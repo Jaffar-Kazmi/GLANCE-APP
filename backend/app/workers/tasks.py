@@ -138,8 +138,24 @@ def purge_expired_deactivated_accounts():
             )
             .all()
         )
+        storage = get_image_storage()
         deleted_count = 0
         for user in expired_users:
+            # FR-1.20: delete encrypted photos + heatmaps from storage, not just DB rows.
+            for assessment in db.query(Assessment).filter(Assessment.clinician_id == user.clinician_id).all():
+                for img in assessment.surface_images:
+                    if img.heatmap:
+                        storage.delete_file(img.heatmap.heatmap_storage_key)
+                    storage.delete_file(img.storage_key)
+                db.delete(assessment)
+            for report in user.feedback_reports:
+                if report.screenshot_key:
+                    storage.delete_file(report.screenshot_key)
+            # Keep audit rows but strip the clinician identity (anonymized trail).
+            db.query(AuditLog).filter(AuditLog.clinician_id == user.clinician_id).update(
+                {"clinician_id": None}, synchronize_session=False
+            )
+            db.flush()
             db.delete(user)
             deleted_count += 1
 

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 import httpx
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -24,7 +25,7 @@ from app.db.models import (
     AccountStatusEnum,
     CodePurposeEnum,
 )
-from app.services.email_sender import get_email_sender, EmailSender
+from app.services.email_sender import get_email_sender, EmailSender, EmailDeliveryError, CODE_TTL_MINUTES
 from app.storage.image_storage import get_image_storage, ImageStorage
 from app.api.v1.schemas_auth import (
     SignupRequest,
@@ -32,6 +33,8 @@ from app.api.v1.schemas_auth import (
     ResendCodeRequest,
     LoginRequest,
     GoogleAuthRequest,
+    GoogleVerifyRequest,
+    GoogleResendRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
     ChangePasswordRequest,
@@ -57,16 +60,98 @@ def _log_audit(db: Session, clinician_id, action: str, entity_type: str, entity_
     )
     db.add(log)
 
+RESEND_COOLDOWN_SECONDS = 60
+MAX_CODE_ATTEMPTS = 5
+
 def _issue_6_digit_code(db: Session, clinician: Clinician, purpose: CodePurposeEnum, email_sender: EmailSender):
+    """Creates a new 10-minute code (older unused codes of the same purpose stop working) and e-mails it.
+
+    If the e-mail cannot be sent, the transaction is rolled back and the client gets 503,
+    so no code exists that the clinician never received.
+    """
+    now = _utcnow()
+    # A new code replaces the previous one (FR-1.12 resend): retire unused older codes.
+    db.query(VerificationCode).filter(
+        VerificationCode.clinician_id == clinician.clinician_id,
+        VerificationCode.purpose == purpose,
+        VerificationCode.used_at.is_(None),
+    ).update({"used_at": now}, synchronize_session=False)
+
     raw_code = f"{secrets.randbelow(1000000):06d}"
     vc = VerificationCode(
         clinician_id=clinician.clinician_id,
         purpose=purpose,
         code_hash=hash_token_or_code(raw_code),
-        expires_at=_utcnow() + timedelta(minutes=10),
+        expires_at=now + timedelta(minutes=CODE_TTL_MINUTES),
     )
     db.add(vc)
-    email_sender.send_verification_code(clinician.email, raw_code, purpose.value)
+    db.flush()
+    try:
+        email_sender.send_verification_code(clinician.email, raw_code, purpose.value)
+    except EmailDeliveryError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We could not send the e-mail right now. Please try again in a few minutes.",
+        )
+
+def _latest_code(db: Session, clinician: Clinician, purpose: CodePurposeEnum) -> Optional[VerificationCode]:
+    return (
+        db.query(VerificationCode)
+        .filter(
+            VerificationCode.clinician_id == clinician.clinician_id,
+            VerificationCode.purpose == purpose,
+        )
+        .order_by(VerificationCode.expires_at.desc())
+        .first()
+    )
+
+def _enforce_resend_cooldown(db: Session, clinician: Clinician, purpose: CodePurposeEnum, what: str = "code"):
+    """FR-1.12: a new code can be requested only 60 seconds after the previous one."""
+    latest_vc = _latest_code(db, clinician, purpose)
+    if latest_vc:
+        issued_at = _as_aware(latest_vc.expires_at) - timedelta(minutes=CODE_TTL_MINUTES)
+        elapsed = (_utcnow() - issued_at).total_seconds()
+        if elapsed < RESEND_COOLDOWN_SECONDS:
+            remaining = int(RESEND_COOLDOWN_SECONDS - elapsed) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"Please wait {remaining} seconds before requesting a new {what}.",
+                headers={"Retry-After": str(remaining)},
+            )
+
+def _as_aware(dt: datetime) -> datetime:
+    """SQLite (tests) returns naive datetimes; PostgreSQL returns aware ones. Treat naive as UTC."""
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+def _check_code(db: Session, clinician: Clinician, purpose: CodePurposeEnum, code: str, label: str) -> VerificationCode:
+    """Returns the pending code row when [code] matches it, without consuming it.
+
+    Rules (FR-1.3, FR-1.11): 10-minute expiry, single use, 5 wrong attempts burn the code.
+    """
+    vc = (
+        db.query(VerificationCode)
+        .filter(
+            VerificationCode.clinician_id == clinician.clinician_id,
+            VerificationCode.purpose == purpose,
+            VerificationCode.used_at.is_(None),
+        )
+        .order_by(VerificationCode.expires_at.desc())
+        .first()
+    )
+
+    if not vc or _as_aware(vc.expires_at) < _utcnow():
+        raise HTTPException(status_code=400, detail=f"{label} expired or invalid. Request a new code.")
+
+    if vc.attempts >= MAX_CODE_ATTEMPTS:
+        raise HTTPException(status_code=429, detail="Too many invalid attempts. Request a new code.")
+
+    if vc.code_hash != hash_token_or_code(code):
+        vc.attempts += 1
+        db.commit()
+        raise HTTPException(status_code=400, detail=f"Incorrect 6-digit {label.lower()}.")
+
+    return vc
 
 def _issue_session_tokens(db: Session, clinician: Clinician, device_name: str | None) -> TokenResponse:
     access_token = create_access_token(clinician.clinician_id)
@@ -104,7 +189,14 @@ def _verify_google_id_token(id_token: str) -> dict:
         )
 
     data = resp.json()
-    if settings.GOOGLE_CLIENT_ID and data.get("aud") != settings.GOOGLE_CLIENT_ID:
+    if data.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired Google ID token.",
+        )
+
+    audiences = settings.google_audiences
+    if audiences and data.get("aud") not in audiences:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Google token audience mismatch.",
@@ -155,28 +247,7 @@ def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
     if not clinician:
         raise HTTPException(status_code=404, detail="Account not found.")
 
-    vc = (
-        db.query(VerificationCode)
-        .filter(
-            VerificationCode.clinician_id == clinician.clinician_id,
-            VerificationCode.purpose == CodePurposeEnum.signup,
-            VerificationCode.used_at.is_(None),
-        )
-        .order_by(VerificationCode.expires_at.desc())
-        .first()
-    )
-
-    if not vc or vc.expires_at < _utcnow():
-        raise HTTPException(status_code=400, detail="Verification code expired or invalid.")
-
-    if vc.attempts >= 5:
-        raise HTTPException(status_code=429, detail="Too many invalid attempts. Request a new code.")
-
-    if vc.code_hash != hash_token_or_code(payload.code):
-        vc.attempts += 1
-        db.commit()
-        raise HTTPException(status_code=400, detail="Incorrect 6-digit verification code.")
-
+    vc = _check_code(db, clinician, CodePurposeEnum.signup, payload.code, "Verification code")
     vc.used_at = _utcnow()
     clinician.email_verified = True
     _log_audit(db, clinician.clinician_id, "EMAIL_VERIFIED", "clinicians", clinician.clinician_id)
@@ -194,20 +265,10 @@ def resend_code(
     if not clinician:
         raise HTTPException(status_code=404, detail="Account not found.")
 
-    latest_vc = (
-        db.query(VerificationCode)
-        .filter(
-            VerificationCode.clinician_id == clinician.clinician_id,
-            VerificationCode.purpose == CodePurposeEnum.signup,
-        )
-        .order_by(VerificationCode.expires_at.desc())
-        .first()
-    )
-    if latest_vc:
-        issued_at = latest_vc.expires_at - timedelta(minutes=10)
-        if (_utcnow() - issued_at).total_seconds() < 60:
-            raise HTTPException(status_code=429, detail="Please wait 60 seconds before requesting a new code.")
+    if clinician.email_verified:
+        raise HTTPException(status_code=400, detail="Email is already verified. Please log in.")
 
+    _enforce_resend_cooldown(db, clinician, CodePurposeEnum.signup)
     _issue_6_digit_code(db, clinician, CodePurposeEnum.signup, email_sender)
     db.commit()
     return {"message": "A new 6-digit verification code has been sent."}
@@ -218,8 +279,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not clinician or not clinician.password_hash:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    if clinician.locked_until and clinician.locked_until > _utcnow():
-        remaining = int((clinician.locked_until - _utcnow()).total_seconds())
+    if clinician.locked_until and _as_aware(clinician.locked_until) > _utcnow():
+        remaining = int((_as_aware(clinician.locked_until) - _utcnow()).total_seconds()) + 1
         raise HTTPException(
             status_code=423,
             detail=f"Account temporarily locked due to 3 failed attempts. Try again in {remaining} seconds.",
@@ -238,17 +299,34 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
     clinician.failed_attempts = 0
     clinician.locked_until = None
-    if clinician.status == AccountStatusEnum.deactivated:
-        clinician.status = AccountStatusEnum.active
-        clinician.deactivated_at = None
+    _reactivate_if_deactivated(clinician)
 
     tokens = _issue_session_tokens(db, clinician, payload.device_name)
     _log_audit(db, clinician.clinician_id, "CLINICIAN_LOGIN", "clinicians", clinician.clinician_id)
     db.commit()
     return tokens
 
-@router.post("/auth/google", response_model=TokenResponse)
-def google_sign_in(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
+def _reactivate_if_deactivated(clinician: Clinician):
+    """FR-1.20: signing in during the 30-day window cancels the deletion request."""
+    if clinician.status == AccountStatusEnum.deactivated:
+        clinician.status = AccountStatusEnum.active
+        clinician.deactivated_at = None
+
+@router.post(
+    "/auth/google",
+    response_model=TokenResponse,
+    responses={202: {"description": "6-digit code e-mailed; finish with POST /v1/auth/google/verify"}},
+)
+def google_sign_in(
+    payload: GoogleAuthRequest,
+    db: Session = Depends(get_db),
+    email_sender: EmailSender = Depends(get_email_sender),
+):
+    """Continue with Google (FR-1.1, FR-1.4): sign-up and login in one call.
+
+    200 + tokens: signed in. 202 {status: "verification_required", email}: only when
+    GOOGLE_LOGIN_REQUIRES_EMAIL_CODE is on; a 6-digit code was e-mailed.
+    """
     google_user = _verify_google_id_token(payload.id_token)
     google_sub = google_user["sub"]
     email = google_user["email"].lower()
@@ -264,18 +342,14 @@ def google_sign_in(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
         if clinician.google_id and clinician.google_id != google_sub:
             raise HTTPException(status_code=409, detail="Email is linked to a different Google account.")
         clinician.google_id = google_sub
-        clinician.email_verified = True
-        clinician.failed_attempts = 0
-        clinician.locked_until = None
-        if clinician.status == AccountStatusEnum.deactivated:
-            clinician.status = AccountStatusEnum.active
-            clinician.deactivated_at = None
         audit_action = "CLINICIAN_GOOGLE_LOGIN"
     else:
         clinician = Clinician(
             full_name=full_name,
             email=email,
-            email_verified=True,
+            # Google already proved the address; with the e-mail code step on, the
+            # account is only marked verified once the code is entered.
+            email_verified=not settings.GOOGLE_LOGIN_REQUIRES_EMAIL_CODE,
             password_hash=None,
             google_id=google_sub,
         )
@@ -283,10 +357,68 @@ def google_sign_in(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
         db.flush()
         audit_action = "CLINICIAN_GOOGLE_SIGNUP"
 
+    if settings.GOOGLE_LOGIN_REQUIRES_EMAIL_CODE:
+        _issue_6_digit_code(db, clinician, CodePurposeEnum.google_login, email_sender)
+        _log_audit(db, clinician.clinician_id, "GOOGLE_LOGIN_CODE_SENT", "clinicians", clinician.clinician_id)
+        db.commit()
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={
+                "status": "verification_required",
+                "email": clinician.email,
+                "message": "A 6-digit code was sent to your e-mail.",
+            },
+        )
+
+    clinician.email_verified = True
+    clinician.failed_attempts = 0
+    clinician.locked_until = None
+    _reactivate_if_deactivated(clinician)
+
     tokens = _issue_session_tokens(db, clinician, payload.device_name)
     _log_audit(db, clinician.clinician_id, audit_action, "clinicians", clinician.clinician_id)
     db.commit()
     return tokens
+
+def _pending_google_clinician(db: Session, email: str) -> Clinician:
+    clinician = (
+        db.query(Clinician)
+        .filter(Clinician.email == email.lower(), Clinician.google_id.isnot(None))
+        .first()
+    )
+    if not clinician:
+        raise HTTPException(status_code=404, detail="No pending Google sign-in for this e-mail. Start again with Google.")
+    return clinician
+
+@router.post("/auth/google/verify", response_model=TokenResponse)
+def google_verify(payload: GoogleVerifyRequest, db: Session = Depends(get_db)):
+    """Second step of Google sign-in when the e-mail code is required (FR-1.4)."""
+    clinician = _pending_google_clinician(db, payload.email)
+    vc = _check_code(db, clinician, CodePurposeEnum.google_login, payload.code, "Verification code")
+    vc.used_at = _utcnow()
+    clinician.email_verified = True
+    clinician.failed_attempts = 0
+    clinician.locked_until = None
+    _reactivate_if_deactivated(clinician)
+
+    tokens = _issue_session_tokens(db, clinician, payload.device_name)
+    _log_audit(db, clinician.clinician_id, "CLINICIAN_GOOGLE_LOGIN", "clinicians", clinician.clinician_id)
+    db.commit()
+    return tokens
+
+@router.post("/auth/google/resend")
+def google_resend(
+    payload: GoogleResendRequest,
+    db: Session = Depends(get_db),
+    email_sender: EmailSender = Depends(get_email_sender),
+):
+    clinician = _pending_google_clinician(db, payload.email)
+    if not _latest_code(db, clinician, CodePurposeEnum.google_login):
+        raise HTTPException(status_code=404, detail="No pending Google sign-in for this e-mail. Start again with Google.")
+    _enforce_resend_cooldown(db, clinician, CodePurposeEnum.google_login)
+    _issue_6_digit_code(db, clinician, CodePurposeEnum.google_login, email_sender)
+    db.commit()
+    return {"message": "A new 6-digit verification code has been sent."}
 
 @router.post("/auth/forgot-password")
 def forgot_password(
@@ -296,20 +428,7 @@ def forgot_password(
 ):
     clinician = db.query(Clinician).filter(Clinician.email == payload.email.lower()).first()
     if clinician:
-        latest_vc = (
-            db.query(VerificationCode)
-            .filter(
-                VerificationCode.clinician_id == clinician.clinician_id,
-                VerificationCode.purpose == CodePurposeEnum.password_reset,
-            )
-            .order_by(VerificationCode.expires_at.desc())
-            .first()
-        )
-        if latest_vc:
-            issued_at = latest_vc.expires_at - timedelta(minutes=10)
-            if (_utcnow() - issued_at).total_seconds() < 60:
-                raise HTTPException(status_code=429, detail="Please wait 60 seconds before requesting a new reset code.")
-
+        _enforce_resend_cooldown(db, clinician, CodePurposeEnum.password_reset, "reset code")
         _issue_6_digit_code(db, clinician, CodePurposeEnum.password_reset, email_sender)
         _log_audit(db, clinician.clinician_id, "PASSWORD_RESET_REQUESTED", "clinicians", clinician.clinician_id)
         db.commit()
@@ -322,27 +441,15 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
     if not clinician:
         raise HTTPException(status_code=400, detail="Invalid or expired password reset code.")
 
-    vc = (
-        db.query(VerificationCode)
-        .filter(
-            VerificationCode.clinician_id == clinician.clinician_id,
-            VerificationCode.purpose == CodePurposeEnum.password_reset,
-            VerificationCode.used_at.is_(None),
+    vc = _check_code(db, clinician, CodePurposeEnum.password_reset, payload.code, "Password reset code")
+
+    # FR-1.14: the new password must differ from the old one. The code stays valid so
+    # the clinician can pick another password without requesting a new code.
+    if clinician.password_hash and verify_password(payload.new_password, clinician.password_hash):
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "same_password", "message": "New password must be different from your old password."},
         )
-        .order_by(VerificationCode.expires_at.desc())
-        .first()
-    )
-
-    if not vc or vc.expires_at < _utcnow():
-        raise HTTPException(status_code=400, detail="Password reset code expired or invalid.")
-
-    if vc.attempts >= 5:
-        raise HTTPException(status_code=429, detail="Too many invalid attempts. Request a new reset code.")
-
-    if vc.code_hash != hash_token_or_code(payload.code):
-        vc.attempts += 1
-        db.commit()
-        raise HTTPException(status_code=400, detail="Incorrect 6-digit password reset code.")
 
     vc.used_at = _utcnow()
     clinician.password_hash = hash_password(payload.new_password)
@@ -395,8 +502,10 @@ def change_password(
 def refresh_session(payload: RefreshRequest, db: Session = Depends(get_db)):
     token_hash = hash_token_or_code(payload.refresh_token)
     rt = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
+    if rt and rt.clinician.status != AccountStatusEnum.active:
+        rt = None
 
-    if not rt or rt.revoked_at is not None or rt.expires_at < _utcnow():
+    if not rt or rt.revoked_at is not None or _as_aware(rt.expires_at) < _utcnow():
         raise HTTPException(status_code=401, detail="Session expired, please log in again.")
 
     access_token = create_access_token(rt.clinician_id)
@@ -430,8 +539,16 @@ def update_my_profile(
     if payload.full_name is not None:
         current_clinician.full_name = payload.full_name.strip()
         updated = True
+    for field in ("phone", "designation", "institution"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(current_clinician, field, value.strip() or None)
+            updated = True
     if payload.push_enabled is not None:
         current_clinician.push_enabled = payload.push_enabled
+        updated = True
+    if payload.draft_reminders_enabled is not None:
+        current_clinician.draft_reminders_enabled = payload.draft_reminders_enabled
         updated = True
 
     if updated:
