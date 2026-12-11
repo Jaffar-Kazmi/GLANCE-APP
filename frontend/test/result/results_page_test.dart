@@ -1,0 +1,54 @@
+// Table 3.24 / 3.27 on the Results screen: FR-1.37 disclaimer, FR-1.38 text, FR-1.42 export button.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:glance_app/features/result/data/datasources/remote/result_remote_datasource.dart';
+import 'package:glance_app/features/result/data/models/screening_result_model.dart';
+import 'package:glance_app/features/result/presentation/pages/results_page.dart';
+
+import '../helpers/fake_dio.dart';
+
+AssessmentDetailModel _detail({bool withAi = true, String risk = 'High'}) => AssessmentDetailModel.fromJson({
+      'assessment_id': 'a1',
+      'session_code': 'PAT-20261119-001',
+      'status': withAi ? 'completed' : 'analyzing',
+      'patient_code': 'A7K9P2',
+      'patient_name': 'Ali',
+      'patient_age': 40,
+      'patient_sex': 'Male',
+      if (withAi)
+        'ai_result': {
+          'risk_level': risk,
+          'uncertainty': 0.2,
+          'predictions': [
+            {'condition_code': 'ANEMIA', 'risk_score': 0.8, 'confidence': 0.9}
+          ],
+          'heatmaps': [],
+        },
+    });
+
+Future<void> _pump(WidgetTester tester, AssessmentDetailModel d) async {
+  tester.view.physicalSize = const Size(1080, 4000);
+  tester.view.devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  final api = ResultRemoteDataSource(dio: fakeDio((o) => (status: 200, body: {})));
+  await tester.pumpWidget(MaterialApp(home: ResultsPage(assessmentId: 'a1', initial: d, api: api, readOnly: true)));
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('completed result: risk, FR-1.38 action, disclaimer and Export PDF', (tester) async {
+    await _pump(tester, _detail());
+    expect(find.text('High risk'), findsOneWidget);
+    expect(find.text('Immediate specialist referral and definitive diagnostic testing recommended'), findsOneWidget);
+    expect(find.textContaining('This tool provides AI-assisted pre-screening insights only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('export-pdf')), findsOneWidget);
+    expect(find.text('80%'), findsOneWidget); // FR-1.32 percentage
+  });
+
+  testWidgets('no AI result yet: never shows "Low risk", no export', (tester) async {
+    await _pump(tester, _detail(withAi: false));
+    expect(find.text('Low risk'), findsNothing);
+    expect(find.text('Result pending'), findsOneWidget);
+    expect(find.byKey(const ValueKey('export-pdf')), findsNothing);
+  });
+}
