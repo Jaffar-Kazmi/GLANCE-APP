@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:glance_app/features/assessment/data/datasources/remote/assessment_remote_datasource.dart';
+import 'package:glance_app/features/auth/data/models/clinician_model.dart';
 import 'package:glance_app/features/capture/domain/entities/body_surface.dart';
 import 'package:glance_app/features/history/data/history_store.dart';
 import 'package:glance_app/features/profile/domain/entities/feedback_report.dart';
@@ -48,60 +49,46 @@ class ScreeningSession {
       BodySurface.active.where((s) => !images.containsKey(s)).toList();
 }
 
-/// In-memory state for the signed-in clinician (profile fields that have no
-/// backend endpoint yet + local draft list). Screening RESULTS and HISTORY
+/// In-memory state for the signed-in clinician. Profile, notification
+/// preferences and account status mirror the server (GET/PATCH /me); this is
+/// only the cache the screens listen to. Screening RESULTS and HISTORY
 /// are no longer kept here: they come from the API (see HistoryStore and
 /// ResultRemoteDataSource).
 class DemoStore extends ChangeNotifier {
   DemoStore._();
   static final DemoStore I = DemoStore._();
 
-  static const demoEmail = 'test@gmail.com';
-  static const demoPassword = '12345';
-
-  String userName = 'Test User';
-  String userEmail = demoEmail;
+  String userName = '';
+  String userEmail = '';
 
   // ---- Profile (UC 16-21, 9, 44, 45) ----
   String phone = '';
   String designation = 'Clinician';
   String institution = '';
-  String password = demoPassword;
+
+  /// False for Google-only accounts (no password to change / confirm).
+  bool hasPassword = true;
   bool biometricEnabled = false;
   NotificationSetting notifications = const NotificationSetting();
   DateTime? deletionRequestedAt;
   final List<FeedbackReport> feedbackReports = [];
 
-  /// Filled from GET /me right after login.
-  bool pushEnabled = true;
+  /// Same as notifications.assessmentComplete (server field push_enabled).
+  bool get pushEnabled => notifications.assessmentComplete;
 
-  void setServerProfile({required String name, required String email, required bool pushEnabled}) {
-    userName = name;
-    userEmail = email;
-    this.pushEnabled = pushEnabled;
+  /// Copies GET /me or PATCH /me into the screens' state.
+  void applyServerProfile(ClinicianModel me) {
+    userName = me.fullName;
+    userEmail = me.email;
+    phone = me.phone;
+    designation = me.designation.isEmpty ? 'Clinician' : me.designation;
+    institution = me.institution;
+    hasPassword = me.hasPassword;
+    notifications = NotificationSetting(
+      assessmentComplete: me.pushEnabled,
+      draftReminder: me.draftRemindersEnabled,
+    );
     notifyListeners();
-  }
-
-  /// UC 17: update full name and contact details.
-  void updateProfile({
-    required String name,
-    required String phone,
-    required String designation,
-    required String institution,
-  }) {
-    userName = name;
-    this.phone = phone;
-    this.designation = designation;
-    this.institution = institution;
-    notifyListeners();
-  }
-
-  /// UC 18: returns false when [current] is wrong or [next] equals the old password.
-  bool changePassword(String current, String next) {
-    if (current != password || next == password) return false;
-    password = next;
-    notifyListeners();
-    return true;
   }
 
   /// UC 9: local only. Nothing biometric is ever sent to a server.
@@ -127,7 +114,7 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
-  /// UC 19
+  /// UC 19 (local cache; the page saves it with PATCH /me first)
   void setNotifications(NotificationSetting value) {
     notifications = value;
     notifyListeners();
@@ -150,7 +137,7 @@ class DemoStore extends ChangeNotifier {
     return true;
   }
 
-  /// UC 44/45
+  /// UC 44/45: keeps a copy of what was sent (shown nowhere else).
   void addFeedback(FeedbackReport report) {
     feedbackReports.insert(0, report);
     notifyListeners();

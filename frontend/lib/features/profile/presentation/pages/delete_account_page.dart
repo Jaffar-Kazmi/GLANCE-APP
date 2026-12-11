@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:glance_app/app.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
+import 'package:glance_app/core/network/api_exception.dart';
+import 'package:glance_app/core/services/auth_session.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/core/utils/validators.dart';
+import 'package:glance_app/features/profile/data/datasources/remote/profile_remote_datasource.dart';
 import 'package:glance_app/shared/widgets/app_checkbox.dart';
 import 'package:glance_app/shared/widgets/app_snackbar.dart';
 import 'package:glance_app/shared/widgets/password_field.dart';
@@ -13,7 +16,10 @@ import 'package:glance_app/shared/widgets/primary_button.dart';
 /// during that time, the worker deletes patients, assessments and photos
 /// (anonymized audit logs are kept). Logging in again cancels the deletion.
 class DeleteAccountPage extends StatefulWidget {
-  const DeleteAccountPage({super.key});
+  const DeleteAccountPage({super.key, this.api});
+
+  /// Injected in tests; defaults to the real API (DELETE /me).
+  final ProfileRemoteDataSource? api;
 
   @override
   State<DeleteAccountPage> createState() => _DeleteAccountPageState();
@@ -25,6 +31,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
   bool _understand = false;
   bool _checkError = false;
   bool _loading = false;
+  String? _passwordError;
 
   @override
   void dispose() {
@@ -33,6 +40,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
   }
 
   Future<void> _submit() async {
+    _passwordError = null;
     final bool formOk = _formKey.currentState?.validate() ?? false;
     setState(() => _checkError = !_understand);
     if (!formOk || !_understand) return;
@@ -56,11 +64,25 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     if (confirmed != true || !mounted) return;
 
     setState(() => _loading = true);
-    // TODO: call the delete_account use case when the backend is ready.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    try {
+      await (widget.api ?? ProfileRemoteDataSource())
+          .requestAccountDeletion(password: DemoStore.I.hasPassword ? _password.text : null);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (e.statusCode == 400) _passwordError = e.message;
+      });
+      _formKey.currentState?.validate();
+      AppSnackbar.show(context, e.message);
+      return;
+    }
     if (!mounted) return;
 
     DemoStore.I.requestAccountDeletion();
+    // The server revoked every session; clear this phone too.
+    await AuthSession.I.endSession(revoke: false);
+    if (!mounted) return;
     AppSnackbar.show(
       context,
       'Account deactivated. Log in within 30 days to cancel the deletion.',
@@ -106,18 +128,14 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              PasswordField(
-                controller: _password,
-                label: 'Confirm your password',
-                hint: 'Enter your password',
-                textInputAction: TextInputAction.done,
-                validator: (v) {
-                  final String? basic = Validators.requiredPassword(v);
-                  if (basic != null) return basic;
-                  if (v != DemoStore.I.password) return 'Incorrect password';
-                  return null;
-                },
-              ),
+              if (DemoStore.I.hasPassword)
+                PasswordField(
+                  controller: _password,
+                  label: 'Confirm your password',
+                  hint: 'Enter your password',
+                  textInputAction: TextInputAction.done,
+                  validator: (v) => Validators.requiredPassword(v) ?? _passwordError,
+                ),
               const SizedBox(height: 16),
               AppCheckbox(
                 value: _understand,

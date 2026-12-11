@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
+import 'package:glance_app/core/network/api_exception.dart';
+import 'package:glance_app/features/profile/data/datasources/remote/profile_remote_datasource.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/features/profile/presentation/widgets/profile_section.dart';
 import 'package:glance_app/shared/widgets/app_snackbar.dart';
 
 /// UC 19: toggle assessment completion alerts and draft session reminders.
+/// Saved on the server (PATCH /me) so the worker's FCM push honours it too.
 class NotificationSettingsPage extends StatelessWidget {
-  const NotificationSettingsPage({super.key});
+  const NotificationSettingsPage({super.key, this.api});
+
+  /// Injected in tests; defaults to the real API.
+  final ProfileRemoteDataSource? api;
 
   @override
   Widget build(BuildContext context) {
@@ -14,11 +20,21 @@ class NotificationSettingsPage extends StatelessWidget {
       listenable: DemoStore.I,
       builder: (context, _) {
         final s = DemoStore.I;
-        void save(bool? assessment, bool? draft) {
+        Future<void> save(bool? assessment, bool? draft) async {
+          final before = s.notifications;
+          // Optimistic: flip the switch now, undo it if the server refuses.
           s.setNotifications(
-            s.notifications.copyWith(assessmentComplete: assessment, draftReminder: draft),
+            before.copyWith(assessmentComplete: assessment, draftReminder: draft),
           );
-          AppSnackbar.show(context, 'Notification preferences saved');
+          try {
+            final me = await (api ?? ProfileRemoteDataSource())
+                .updateProfile(completionAlerts: assessment, draftReminders: draft);
+            s.applyServerProfile(me);
+            if (context.mounted) AppSnackbar.show(context, 'Notification preferences saved');
+          } on ApiException catch (e) {
+            s.setNotifications(before);
+            if (context.mounted) AppSnackbar.show(context, e.message);
+          }
         }
 
         return Scaffold(

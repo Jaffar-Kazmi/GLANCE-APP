@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
+import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/core/utils/validators.dart';
+import 'package:glance_app/features/profile/data/datasources/remote/feedback_remote_datasource.dart';
 import 'package:glance_app/features/profile/domain/entities/feedback_report.dart';
 import 'package:glance_app/features/profile/presentation/widgets/screenshot_picker.dart';
+import 'package:glance_app/shared/widgets/app_snackbar.dart';
 import 'package:glance_app/shared/widgets/app_text_field.dart';
 import 'package:glance_app/shared/widgets/primary_button.dart';
 
 /// UC 44 + UC 45: send feedback or a bug report. Screenshot only for bug reports.
 class FeedbackPage extends StatefulWidget {
-  const FeedbackPage({super.key});
+  const FeedbackPage({super.key, this.api});
+
+  /// Injected in tests; defaults to the real API (POST /feedback).
+  final FeedbackRemoteDataSource? api;
 
   @override
   State<FeedbackPage> createState() => _FeedbackPageState();
@@ -32,14 +38,21 @@ class _FeedbackPageState extends State<FeedbackPage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     setState(() => _sending = true);
-    // TODO: call the submit_feedback use case when the backend is ready.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-    DemoStore.I.addFeedback(FeedbackReport(
+    final report = FeedbackReport(
       kind: _kind,
       message: _message.text.trim(),
       screenshotPath: _kind == FeedbackKind.bug ? _screenshotPath : null,
-    ));
+    );
+    try {
+      await (widget.api ?? FeedbackRemoteDataSource()).submit(report);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      AppSnackbar.show(context, e.message);
+      return;
+    }
+    if (!mounted) return;
+    DemoStore.I.addFeedback(report);
     setState(() => _sending = false);
 
     await showDialog<void>(

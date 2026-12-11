@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
 import 'package:glance_app/core/network/api_exception.dart';
@@ -6,6 +8,7 @@ import 'package:glance_app/core/services/auth_session.dart';
 import 'package:glance_app/core/services/biometric_service.dart';
 import 'package:glance_app/core/services/google_auth_service.dart';
 import 'package:glance_app/core/theme/app_theme.dart';
+import 'package:glance_app/features/assessment/data/draft_sync.dart';
 import 'package:glance_app/features/auth/data/datasources/remote/auth_remote_datasource.dart';
 import 'package:glance_app/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:glance_app/features/auth/presentation/pages/login_page.dart';
@@ -38,11 +41,16 @@ void _enterApp() {
   );
 }
 
+/// Rebuilds server-side drafts after login (FR-1.49). Tests swap it out.
+Future<void> Function() restoreDrafts = () => DraftSync().restore();
+
 /// GET /me, show the real clinician on the dashboard, then enter the app.
 Future<void> _loadProfileAndEnter(AuthRemoteDataSource auth) async {
   final me = await auth.me();
-  DemoStore.I.setServerProfile(name: me.fullName, email: me.email, pushEnabled: me.pushEnabled);
+  DemoStore.I.applyServerProfile(me);
   AuthSession.I.markLoggedIn();
+  // In the background: the dashboard opens right away, drafts appear when loaded.
+  unawaited(restoreDrafts().catchError((Object _) {}));
   _enterApp();
 }
 
@@ -138,7 +146,6 @@ Widget buildLoginPage({String? prefillEmail}) {
     onLogin: (email, password, rememberMe) async {
       try {
         await auth.login(email: email, password: password);
-        DemoStore.I.password = password; // in memory only: the local Change/Delete-password screens still use it
         // FR-1.5: remember ONLY the e-mail, never the login.
         await AuthSession.I.setRememberedEmail(rememberMe ? email : null);
         await _loadProfileAndEnter(auth);

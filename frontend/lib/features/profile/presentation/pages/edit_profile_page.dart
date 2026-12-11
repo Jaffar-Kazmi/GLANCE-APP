@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
+import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/core/utils/validators.dart';
+import 'package:glance_app/features/profile/data/datasources/remote/profile_remote_datasource.dart';
 import 'package:glance_app/shared/widgets/app_snackbar.dart';
 import 'package:glance_app/shared/widgets/app_text_field.dart';
 import 'package:glance_app/shared/widgets/primary_button.dart';
 
 /// UC 17: update full name and contact details.
 class EditProfilePage extends StatefulWidget {
-  const EditProfilePage({super.key});
+  const EditProfilePage({super.key, this.api});
+
+  /// Injected in tests; defaults to the real API (PATCH /me).
+  final ProfileRemoteDataSource? api;
 
   @override
   State<EditProfilePage> createState() => _EditProfilePageState();
@@ -48,15 +53,21 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
-    // TODO: call the update_profile use case when the backend is ready.
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    try {
+      final me = await (widget.api ?? ProfileRemoteDataSource()).updateProfile(
+        fullName: _name.text.trim(),
+        phone: _phone.text.trim(),
+        designation: _designation.text.trim(),
+        institution: _institution.text.trim(),
+      );
+      DemoStore.I.applyServerProfile(me);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      AppSnackbar.show(context, e.message);
+      return;
+    }
     if (!mounted) return;
-    DemoStore.I.updateProfile(
-      name: _name.text.trim(),
-      phone: _phone.text.trim(),
-      designation: _designation.text.trim(),
-      institution: _institution.text.trim(),
-    );
     AppSnackbar.show(context, 'Profile updated');
     Navigator.of(context).pop();
   }

@@ -84,6 +84,7 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
         skipValidation: q.surfaceVerified,
       );
       _s.uploaded.add(surface);
+      _autoSaveDraft();
     } on ApiException catch (e) {
       final rejection = SurfaceValidationResult.fromRejection(e);
       if (rejection != null) {
@@ -233,6 +234,14 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => ProcessingPage(session: _s)),
     );
+  }
+
+  /// FR-1.49 / FR-1.52.2: the first stored photo makes the session a draft
+  /// (it already is one on the server), so leaving the screen never loses it.
+  void _autoSaveDraft() {
+    if (DemoStore.I.drafts.contains(_s)) return;
+    DemoStore.I.saveDraft(_s);
+    _snack('Draft auto-saved');
   }
 
   void _saveDraft() {

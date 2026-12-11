@@ -131,10 +131,15 @@ class AssessmentDetailModel {
     this.createdAt,
     this.aiResult,
     this.verdict,
+    this.uploadedSurfaces = const {},
   });
 
   final String assessmentId;
   final String sessionCode;
+
+  /// Photos already stored on the server: surface -> image_id
+  /// (GET /images/{image_id} returns the decrypted photo).
+  final Map<BodySurface, String> uploadedSurfaces;
 
   /// draft | images_uploaded | analyzing | completed | failed
   final String status;
@@ -166,6 +171,11 @@ class AssessmentDetailModel {
       createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '')?.toLocal(),
       aiResult: ai is Map ? AiResultModel.fromJson(Map<String, dynamic>.from(ai)) : null,
       verdict: verdict is Map ? VerdictModel.fromJson(Map<String, dynamic>.from(verdict)) : null,
+      uploadedSurfaces: {
+        for (final e in (json['uploaded_surfaces'] as List<dynamic>? ?? const []))
+          if (e is Map && bodySurfaceFromApi(e['surface_type']?.toString() ?? '') != null)
+            bodySurfaceFromApi(e['surface_type'].toString())!: e['image_id'].toString(),
+      },
     );
   }
 }
