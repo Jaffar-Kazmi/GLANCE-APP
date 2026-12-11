@@ -39,6 +39,7 @@ from app.api.v1.schemas_auth import (
     ResetPasswordRequest,
     ChangePasswordRequest,
     ProfileUpdateRequest,
+    DeleteAccountRequest,
     FeedbackResponse,
     RefreshRequest,
     LogoutRequest,
@@ -560,9 +561,19 @@ def update_my_profile(
 
 @router.delete("/me")
 def deactivate_my_account(
+    payload: Optional[DeleteAccountRequest] = None,
     db: Session = Depends(get_db),
     current_clinician: Clinician = Depends(get_current_clinician),
 ):
+    """FR-1.19/1.20: deactivate now; the worker purges after 30 days without a login.
+
+    Accounts with a password must confirm it (body {"password": "..."}); Google-only
+    accounts have none to confirm.
+    """
+    if current_clinician.password_hash:
+        if not payload or not payload.password or not verify_password(payload.password, current_clinician.password_hash):
+            raise HTTPException(status_code=400, detail="Incorrect password.")
+
     now = _utcnow()
     current_clinician.status = AccountStatusEnum.deactivated
     current_clinician.deactivated_at = now

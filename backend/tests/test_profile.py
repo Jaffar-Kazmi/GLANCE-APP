@@ -41,7 +41,9 @@ def test_change_password(client, user):
 
 def test_delete_account_deactivates_and_login_within_30_days_restores(client, user):
     h = user["headers"]
-    assert client.delete("/v1/me", headers=h).status_code == 200
+    assert client.request("DELETE", "/v1/me", headers=h).status_code == 400
+    assert client.request("DELETE", "/v1/me", headers=h, json={"password": "Wrong!Pass1"}).status_code == 400
+    assert client.request("DELETE", "/v1/me", headers=h, json={"password": STRONG_PW}).status_code == 200
     assert client.get("/v1/me", headers=h).status_code == 401
     assert client.post("/v1/auth/refresh", json={"refresh_token": user["tokens"]["refresh_token"]}).status_code == 401
     tokens = login(client)
@@ -62,7 +64,7 @@ def test_feedback_with_and_without_screenshot(client, user):
 def test_purge_job_deletes_accounts_after_30_days(client, user, db_session_factory, monkeypatch):
     from app.db.models import AuditLog, Clinician
     from app.workers import tasks
-    client.delete("/v1/me", headers=user["headers"])
+    client.request("DELETE", "/v1/me", headers=user["headers"], json={"password": STRONG_PW})
     db = db_session_factory()
     c = db.query(Clinician).first()
     c.deactivated_at = datetime.now(timezone.utc) - timedelta(days=31)

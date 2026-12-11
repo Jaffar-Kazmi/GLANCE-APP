@@ -79,6 +79,9 @@ class ProfileUpdateRequest(BaseModel):
     push_enabled: Optional[bool] = None            # FR-1.18: assessment completion alerts
     draft_reminders_enabled: Optional[bool] = None # FR-1.18: draft reminders
 
+class DeleteAccountRequest(BaseModel):
+    password: Optional[str] = None
+
 class FeedbackResponse(BaseModel):
     report_id: UUID
     message: str
