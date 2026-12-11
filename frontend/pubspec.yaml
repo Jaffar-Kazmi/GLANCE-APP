@@ -37,11 +37,8 @@ dependencies:
   path_provider: ^2.1.6           # temp folder for the exported PDF
   pdf: ^3.13.1                    # PDF report (FR-1.42, FR-1.43)
   printing: ^5.15.1               # preview + share the PDF
-  # percent_indicator: any          # confidence bars
-  # firebase_messaging: any         # push messages (needs Firebase setup)
-  # freezed_annotation: any         # models + JSON (also dev: freezed, json_serializable, build_runner)
-  # json_annotation: any
-
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

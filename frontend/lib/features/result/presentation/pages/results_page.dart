@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:glance_app/core/services/push_notification_service.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
 import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
@@ -42,6 +43,14 @@ class ResultsPage extends StatefulWidget {
 }
 
 class _ResultsPageState extends State<ResultsPage> {
+  @override
+  void dispose() {
+    if (PushNotificationService.visibleResultsAssessmentId.value == widget.assessmentId) {
+      PushNotificationService.visibleResultsAssessmentId.value = null;
+    }
+    super.dispose();
+  }
+
   late final ResultRemoteDataSource _api = widget.api ?? ResultRemoteDataSource();
 
   AssessmentDetailModel? _detail;
@@ -51,6 +60,8 @@ class _ResultsPageState extends State<ResultsPage> {
   @override
   void initState() {
     super.initState();
+    // FR-1.18.1: no notification while the clinician is on the Results screen.
+    PushNotificationService.visibleResultsAssessmentId.value = widget.assessmentId;
     _detail = widget.initial;
     if (_detail == null) _load();
   }

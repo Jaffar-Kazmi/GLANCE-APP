@@ -7,6 +7,7 @@ import 'package:glance_app/core/network/dio_client.dart';
 import 'package:glance_app/core/services/auth_session.dart';
 import 'package:glance_app/core/services/biometric_service.dart';
 import 'package:glance_app/core/services/google_auth_service.dart';
+import 'package:glance_app/core/services/push_notification_service.dart';
 import 'package:glance_app/core/theme/app_theme.dart';
 import 'package:glance_app/features/assessment/data/draft_sync.dart';
 import 'package:glance_app/features/auth/data/datasources/remote/auth_remote_datasource.dart';
@@ -18,6 +19,7 @@ import 'package:glance_app/features/auth/presentation/pages/reset_password_page.
 import 'package:glance_app/features/auth/presentation/pages/signup_page.dart';
 import 'package:glance_app/features/auth/presentation/pages/splash_page.dart';
 import 'package:glance_app/features/auth/presentation/pages/verify_email_page.dart';
+import 'package:glance_app/features/result/presentation/pages/results_page.dart';
 import 'package:glance_app/shared/widgets/session_timeout_dialog.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -51,6 +53,8 @@ Future<void> _loadProfileAndEnter(AuthRemoteDataSource auth) async {
   AuthSession.I.markLoggedIn();
   // In the background: the dashboard opens right away, drafts appear when loaded.
   unawaited(restoreDrafts().catchError((Object _) {}));
+  // FR-1.18.3: register this phone for "screening complete" pushes.
+  unawaited(PushNotificationService.I.registerDevice());
   _enterApp();
 }
 
@@ -261,6 +265,27 @@ class _GlanceAppState extends State<GlanceApp> {
       );
       _toast(message);
     };
+    // FR-1.18.2: push while the app is open on another screen -> in-app alert.
+    PushNotificationService.I.onInAppAlert = (title, body, assessmentId) {
+      messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('$title\n$body'),
+          duration: const Duration(seconds: 6),
+          action: assessmentId == null
+              ? null
+              : SnackBarAction(label: 'View', onPressed: () => _openResult(assessmentId)),
+        ));
+    };
+    // Tapping the system notification opens that result.
+    PushNotificationService.I.onOpenResult = _openResult;
+  }
+
+  void _openResult(String assessmentId) {
+    if (!AuthSession.I.loggedIn) return;
+    navigatorKey.currentState?.push(
+      MaterialPageRoute<void>(builder: (_) => ResultsPage(assessmentId: assessmentId, readOnly: true)),
+    );
   }
 
   @override

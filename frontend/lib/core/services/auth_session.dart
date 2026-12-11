@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:glance_app/core/network/dio_client.dart';
 import 'package:glance_app/core/services/google_auth_service.dart';
+import 'package:glance_app/core/services/push_notification_service.dart';
 import 'package:glance_app/core/storage/secure_storage_service.dart';
 
 /// Who is logged in right now + the e-mail for "Remember me".
@@ -39,6 +40,8 @@ class AuthSession extends ChangeNotifier {
   /// token first. [message] (if any) is shown on the Login screen.
   Future<void> endSession({required bool revoke, String? message}) async {
     if (revoke) {
+      // Stop pushes to this phone while the access token still works.
+      await PushNotificationService.I.unregisterDevice();
       final refresh = await SecureStorageService.I.refreshToken();
       if (refresh != null) {
         try {
