@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
     VALIDATOR_MODEL_DIR: Optional[str] = None
     VALIDATOR_CONFIDENCE_THRESHOLD: Optional[float] = None
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
     STORAGE_BACKEND: str = "local"
     LOCAL_STORAGE_PATH: str = "/app/local_storage"
 
