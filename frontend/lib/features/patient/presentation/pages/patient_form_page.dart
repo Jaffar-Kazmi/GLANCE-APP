@@ -5,6 +5,7 @@ import 'package:glance_app/core/demo/demo_store.dart';
 import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/features/assessment/data/datasources/remote/assessment_remote_datasource.dart';
+import 'package:glance_app/features/capture/domain/entities/body_surface.dart';
 import 'package:glance_app/features/capture/presentation/pages/surface_overview_page.dart';
 import 'package:glance_app/features/patient/data/datasources/remote/patient_remote_datasource.dart';
 import 'package:glance_app/features/patient/data/models/patient_model.dart';
@@ -15,7 +16,10 @@ import 'package:glance_app/shared/widgets/primary_button.dart';
 /// Patient details + consent. Talks to:
 ///   POST/PATCH/GET /v1/patients   and   POST /v1/assessments
 class PatientFormPage extends StatefulWidget {
-  const PatientFormPage({super.key});
+  const PatientFormPage({super.key, this.surface});
+
+  /// The one surface this screening is for (Eye, Oral Cavity or Nail).
+  final BodySurface? surface;
 
   @override
   State<PatientFormPage> createState() => _PatientFormPageState();
@@ -113,6 +117,7 @@ class _PatientFormPageState extends State<PatientFormPage> {
         patientId: patient.patientId,
         assessmentId: assessment.assessmentId,
         sessionCode: assessment.sessionCode,
+        surface: widget.surface,
       );
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -129,7 +134,10 @@ class _PatientFormPageState extends State<PatientFormPage> {
   Widget build(BuildContext context) {
     final p = _patient;
     return Scaffold(
-      appBar: AppBar(title: const Text('Patient details'), backgroundColor: Colors.transparent),
+      appBar: AppBar(
+        title: Text(widget.surface == null ? 'Patient details' : '${widget.surface!.label} screening · patient'),
+        backgroundColor: Colors.transparent,
+      ),
       body: SafeArea(
         child: Form(
           key: _formKey,

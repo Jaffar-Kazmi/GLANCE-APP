@@ -53,6 +53,8 @@ class DraftSync {
           patientId: d.patientId,
           assessmentId: d.assessmentId,
           sessionCode: d.sessionCode,
+          // Per-surface screenings store one photo: resume as that surface.
+          surface: d.uploadedSurfaces.length == 1 ? d.uploadedSurfaces.keys.first : null,
         );
         for (final e in d.uploadedSurfaces.entries) {
           try {

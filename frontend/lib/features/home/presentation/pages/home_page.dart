@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
 import 'package:glance_app/core/theme/app_colors.dart';
 import 'package:glance_app/features/capture/domain/entities/body_surface.dart';
+import 'package:glance_app/features/capture/presentation/widgets/body_surface_icon.dart';
 import 'package:glance_app/features/capture/presentation/widgets/coming_soon_surface.dart';
 import 'package:glance_app/features/history/data/history_store.dart';
 import 'package:glance_app/features/result/presentation/pages/results_page.dart';
@@ -53,53 +54,25 @@ class _HomePageState extends State<HomePage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, GlassNavBar.clearance),
                 children: [
-                  _Reveal(0, child: _StartCard(onTap: () => _push(context, const PatientFormPage()))),
+                  // One screening per surface: pick it, enter the patient, take ONE photo, get its result.
+                  _Reveal(0, child: const _Title('Start a screening')),
+                  const SizedBox(height: 10),
+                  for (final (i, b) in BodySurface.active.indexed) ...[
+                    _Reveal(i, child: _SurfaceStartCard(
+                      surface: b,
+                      onTap: () => _push(context, PatientFormPage(surface: b)),
+                    )),
+                    const SizedBox(height: 10),
+                  ],
+                  if (BodySurface.comingSoon.isNotEmpty) const MoreSurfacesComingSoon(),
                   const SizedBox(height: 16),
-                  _Reveal(1, child: Row(children: [
+                  Row(children: [
                     _Stat(label: 'Screenings', value: '${history.length}', icon: Icons.fact_check_outlined),
                     const SizedBox(width: 12),
                     _Stat(label: 'Drafts', value: '${s.drafts.length}', icon: Icons.edit_note_rounded),
                     const SizedBox(width: 12),
                     _Stat(label: 'High risk', value: '$high', icon: Icons.warning_amber_rounded, color: AppColors.riskHigh),
-                  ])),
-                  const SizedBox(height: 22),
-                  // Phase 2: 3 active surfaces + 2 blurred "Coming Soon" chips.
-                  _Reveal(2, child: _Title('${BodySurface.active.length} surfaces we capture')),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 60,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: BodySurface.values.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
-                      itemBuilder: (_, i) {
-                        final b = BodySurface.values[i];
-                        final chip = Container(
-                          width: 104,
-                          decoration: _card(),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: Text(b.label,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2,
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                              ),
-                            ],
-                          ),
-                        );
-                        // Phase 2 surfaces: blurred chip with the Coming Soon title.
-                        return b.isActive
-                            ? chip
-                            : SizedBox(
-                                width: 104,
-                                child: ComingSoonSurface(surface: b, compact: true, child: chip),
-                              );
-                      },
-                    ),
-                  ),
+                  ]),
                   if (s.drafts.isNotEmpty) ...[
                     const SizedBox(height: 22),
                     const _Title('Continue drafts'),
@@ -107,7 +80,9 @@ class _HomePageState extends State<HomePage> {
                     for (final d in s.drafts)
                       _Tile(
                         title: '${d.name} · ${d.id}',
-                        subtitle: '${d.capturedCount}/${BodySurface.active.length} surfaces captured',
+                        subtitle: d.surface != null
+                            ? '${d.surface!.label} · ${d.capturedCount == 0 ? "photo not taken yet" : "photo taken"}'
+                            : '${d.capturedCount}/${d.targetSurfaces.length} surfaces captured',
                         leading: Icons.edit_note_rounded,
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline, color: AppColors.textHint),
@@ -353,8 +328,9 @@ class _HeaderState extends State<_Header> with TickerProviderStateMixin {
   }
 }
 
-class _StartCard extends StatelessWidget {
-  const _StartCard({required this.onTap});
+class _SurfaceStartCard extends StatelessWidget {
+  const _SurfaceStartCard({required this.surface, required this.onTap});
+  final BodySurface surface;
   final VoidCallback onTap;
 
   @override
@@ -362,30 +338,31 @@ class _StartCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        key: ValueKey('start-${surface.name}'),
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Ink(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             gradient: AppColors.buttonGradient,
             borderRadius: BorderRadius.circular(20),
             boxShadow: [BoxShadow(color: AppColors.primaryDeep.withAlpha(60), blurRadius: 18, offset: const Offset(0, 8))],
           ),
-          child: const Row(
+          child: Row(
             children: [
-              CircleAvatar(radius: 26, backgroundColor: Colors.white24, child: Icon(Icons.add_a_photo_rounded, color: Colors.white, size: 26)),
-              SizedBox(width: 16),
+              CircleAvatar(radius: 24, backgroundColor: Colors.white24, child: Icon(surface.icon, color: Colors.white, size: 24)),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('New Screening', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
-                    SizedBox(height: 4),
-                    Text('Register patient, then capture the body surfaces', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    Text(surface.label, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 3),
+                    const Text('Patient details, one photo, result', style: TextStyle(color: Colors.white70, fontSize: 13)),
                   ],
                 ),
               ),
-              Icon(Icons.arrow_forward_ios_rounded, color: Colors.white70, size: 18),
+              const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white70, size: 18),
             ],
           ),
         ),

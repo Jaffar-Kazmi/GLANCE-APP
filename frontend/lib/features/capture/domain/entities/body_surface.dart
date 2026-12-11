@@ -10,7 +10,7 @@ enum BodySurface {
   oral('Oral Cavity',
       'Open wide and show the inside of your mouth (gums and cheeks).',
       'Use bright, even light. Keep the camera 10-15 cm away.'),
-  nails('Nails',
+  nails('Nail',
       'Place ONE fingernail close to the camera, against a plain background.',
       'Remove nail polish. Single nail only, keep it still and in focus.'),
   conjunctiva('Eye (Conjunctiva)',

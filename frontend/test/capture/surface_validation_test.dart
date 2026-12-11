@@ -21,9 +21,8 @@ void main() {
         'threshold': 0.75,
       });
       expect(r.isValid, isFalse);
-      expect(r.userMessage, startsWith('Detected palm instead of fingernails.'));
-      expect(r.userMessage, contains('confidence 88%, required 75%'));
-      expect(r.userMessage, endsWith('Please recapture this surface.'));
+      expect(r.reason, 'Detected palm instead of fingernails');
+      expect(r.userMessage, 'Invalid picture. Expected Fingernail.');
     });
 
     test('nested "validation" object and alternate keys are accepted', () {
@@ -42,13 +41,13 @@ void main() {
 
     test('message without a reason: "other" object', () {
       final r = SurfaceValidationResult.fromJson({'is_valid': false, 'detected_surface': 'other'});
-      expect(r.userMessage, contains('No clinical body surface'));
+      expect(r.userMessage, 'Invalid picture. Please retake.');
     });
 
     test('message without a reason: wrong body part', () {
       final r = SurfaceValidationResult.fromJson(
           {'is_valid': false, 'detected_surface': 'nail', 'expected_surface': 'palm'});
-      expect(r.userMessage, contains('This looks like a fingernail, not a palm.'));
+      expect(r.userMessage, 'Invalid picture. Expected Palm.');
     });
   });
 
@@ -78,7 +77,7 @@ void main() {
       });
       final r = SurfaceValidationResult.fromRejection(e)!;
       expect(r.lowConfidence, isTrue);
-      expect(r.userMessage, contains('61%'));
+      expect(r.userMessage, 'Invalid picture. Expected Conjunctiva (Eye).');
     });
 
     test('a 422 that is a FastAPI field error (no detail map) is NOT a surface rejection', () {

@@ -77,27 +77,11 @@ class SurfaceValidationResult {
   bool get lowConfidence =>
       confidence != null && confidence! < (threshold ?? defaultThreshold);
 
-  /// Message shown to the clinician, always ending with a recapture prompt.
+  /// Short message shown to the clinician, e.g. "Invalid picture. Expected Oral Cavity."
   String get userMessage {
-    final buf = StringBuffer();
-    final r = reason?.trim();
-    if (r != null && r.isNotEmpty) {
-      buf.write(r.endsWith('.') ? r : '$r.');
-    } else if (detectedSurface == 'other') {
-      buf.write('No clinical body surface was detected in this photo.');
-    } else if (detectedSurface != null && expectedSurface != null) {
-      buf.write('This looks like ${validatorClassLabel(detectedSurface!)}, '
-          'not ${apiSurfaceLabel(expectedSurface!)}.');
-    } else {
-      buf.write('This photo did not pass the surface check.');
-    }
-    if (confidence != null) {
-      final pct = (confidence! * 100).round();
-      final th = ((threshold ?? defaultThreshold) * 100).round();
-      buf.write(' (confidence $pct%, required $th%)');
-    }
-    buf.write(' Please recapture this surface.');
-    return buf.toString();
+    final exp = expectedSurface;
+    if (exp == null || exp.isEmpty) return 'Invalid picture. Please retake.';
+    return 'Invalid picture. Expected ${surfaceName(exp)}.';
   }
 
   static double? _toDouble(dynamic v) {
@@ -120,3 +104,13 @@ String validatorClassLabel(String c) => switch (c.toLowerCase()) {
 
 /// API surface_type -> readable text ("fingernails" -> "a fingernail").
 String apiSurfaceLabel(String s) => validatorClassLabel(s);
+
+/// Plain surface name with no underscores ("oral_cavity" -> "Oral Cavity").
+String surfaceName(String s) => switch (s.toLowerCase()) {
+      'oral' || 'oral_cavity' => 'Oral Cavity',
+      'eye' || 'conjunctiva' => 'Conjunctiva (Eye)',
+      'nail' || 'fingernails' => 'Fingernail',
+      'tongue' => 'Tongue',
+      'palm' => 'Palm',
+      _ => s.replaceAll('_', ' '),
+    };

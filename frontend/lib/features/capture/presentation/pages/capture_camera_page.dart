@@ -385,7 +385,9 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
               right: 24,
               top: frame.bottom + 30,
               child: Text(
-                'Fit only the ${widget.surface.label.toLowerCase()} inside the outline',
+                widget.surface == BodySurface.nails
+                    ? 'Fit ONE fingernail inside the outline'
+                    : 'Fit only the ${widget.surface.label.toLowerCase()} inside the outline',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Colors.white,

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_file_dialog/flutter_file_dialog.dart';
 import 'package:glance_app/core/demo/demo_store.dart';
 import 'package:glance_app/features/assessment/data/models/assessment_model.dart';
 import 'package:glance_app/features/history/data/datasources/local/pdf_generator_datasource.dart';
@@ -17,19 +18,30 @@ class ReportExporter {
     ResultRemoteDataSource? api,
     Future<ByteData> Function(String key)? loadAsset,
     Future<void> Function(Uint8List bytes, String filename)? share,
+    Future<String?> Function(Uint8List bytes, String filename)? save,
     DateTime Function()? now,
   })  : _api = api ?? ResultRemoteDataSource(),
         _loadAsset = loadAsset ?? rootBundle.load,
         _share = share ?? _systemShare,
+        _save = save ?? _systemSave,
         _now = now ?? DateTime.now;
 
   final ResultRemoteDataSource _api;
   final Future<ByteData> Function(String key) _loadAsset;
   final Future<void> Function(Uint8List bytes, String filename) _share;
+  final Future<String?> Function(Uint8List bytes, String filename) _save;
   final DateTime Function() _now;
 
   static Future<void> _systemShare(Uint8List bytes, String filename) async {
     await Printing.sharePdf(bytes: bytes, filename: filename);
+  }
+
+  /// "Save to phone": the system save dialog (Android: Downloads by default,
+  /// iOS: Files). Returns where it was saved, or null if the user cancelled.
+  static Future<String?> _systemSave(Uint8List bytes, String filename) {
+    return FlutterFileDialog.saveFile(
+      params: SaveFileDialogParams(data: bytes, fileName: filename, mimeTypesFilter: const ['application/pdf']),
+    );
   }
 
   /// Downloads heatmaps (and originals not on this phone). A single missing
@@ -80,14 +92,19 @@ class ReportExporter {
 
   Future<Uint8List> buildPdf(ReportData data) async => (await _builder()).build(data);
 
-  /// Full export: collect -> build -> share. Returns the file name used.
-  Future<String> export(AssessmentDetailModel detail, {ScreeningSession? session}) async {
+  /// Full export: collect -> build -> share (or save to the phone when
+  /// [saveToPhone]). Returns the file name, or null if saving was cancelled.
+  Future<String?> export(AssessmentDetailModel detail, {ScreeningSession? session, bool saveToPhone = false}) async {
     if (!detail.isCompleted || detail.aiResult == null) {
       throw StateError('Only completed screenings can be exported.');
     }
     final data = await collect(detail, session: session);
     final bytes = await buildPdf(data);
     final name = ReportPdfBuilder.fileName(detail);
+    if (saveToPhone) {
+      final saved = await _save(bytes, name);
+      return saved == null ? null : name;
+    }
     await _share(bytes, name);
     return name;
   }

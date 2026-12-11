@@ -100,6 +100,16 @@ class AiResultModel {
 
   RiskLevel? get risk => riskLevelFromApi(riskLevelText);
 
+  /// The ONE disease the model predicts for this surface: the highest risk
+  /// score (ties: higher confidence). Null when there are no predictions.
+  ConditionPredictionModel? get topPrediction {
+    if (predictions.isEmpty) return null;
+    return predictions.reduce((a, b) {
+      if (b.riskScore != a.riskScore) return b.riskScore > a.riskScore ? b : a;
+      return b.confidence > a.confidence ? b : a;
+    });
+  }
+
   factory AiResultModel.fromJson(Map<String, dynamic> json) => AiResultModel(
         resultId: json['result_id']?.toString() ?? '',
         modelVersion: json['model_version']?.toString() ?? '',

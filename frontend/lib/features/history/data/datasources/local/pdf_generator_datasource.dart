@@ -92,9 +92,9 @@ class ReportPdfBuilder {
           _patientBlock(data),
           pw.SizedBox(height: 14),
           _riskBlock(ai),
-          if (ai != null && ai.predictions.isNotEmpty) ...[
+          if (ai != null && ai.topPrediction != null) ...[
             pw.SizedBox(height: 14),
-            _sectionTitle('Condition risk predictions'),
+            _sectionTitle('Predicted condition'),
             _predictionsTable(ai),
           ],
           if (d.verdict != null) ...[
@@ -204,7 +204,8 @@ class ReportPdfBuilder {
   pw.Widget _predictionsTable(AiResultModel ai) => pw.TableHelper.fromTextArray(
         headers: const ['Condition', 'Risk score', 'Model confidence'],
         data: [
-          for (final p in ai.predictions) [p.label, pct(p.riskScore), pct(p.confidence)],
+          // Only the model's top prediction (one disease per surface).
+          for (final p in [ai.topPrediction!]) [p.label, pct(p.riskScore), pct(p.confidence)],
         ],
         headerStyle: pw.TextStyle(font: bold, fontSize: 10, color: PdfColors.white),
         headerDecoration: const pw.BoxDecoration(color: _primary),

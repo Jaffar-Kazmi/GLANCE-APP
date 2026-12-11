@@ -29,7 +29,7 @@ void main() {
   test('Phase 2 titles are exactly "Surface 1/2 — Coming Soon"', () {
     expect(BodySurface.tongue.displayTitle, 'Surface 1 — Coming Soon');
     expect(BodySurface.palm.displayTitle, 'Surface 2 — Coming Soon');
-    expect(BodySurface.nails.displayTitle, 'Nails');
+    expect(BodySurface.nails.displayTitle, 'Nail');
   });
 
   test('FR-1.23.1: fingernail instructions ask for one single nail', () {

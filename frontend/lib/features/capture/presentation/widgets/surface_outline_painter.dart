@@ -5,7 +5,7 @@ import 'package:glance_app/features/capture/domain/entities/body_surface.dart';
 class SurfaceOutline {
   static double aspect(BodySurface s) => switch (s) {
         BodySurface.oral => 1.25,
-        BodySurface.nails => 1.3,
+        BodySurface.nails => 0.72, // ONE fingernail, portrait (model trained on single nails)
         BodySurface.conjunctiva => 1.7,
         BodySurface.tongue => 0.95,
         BodySurface.palm => 0.85,
@@ -44,14 +44,15 @@ class SurfaceOutline {
           ..cubicTo(r.left + r.width * 0.12, r.bottom, r.left - r.width * 0.06, r.top + r.height * 0.4, r.left + r.width * 0.08, r.top)
           ..close();
       case BodySurface.nails:
-        final pillW = r.width / 4.7;
-        final gap = (r.width - 4 * pillW) / 3;
-        final paths = <Path>[];
-        for (var i = 0; i < 4; i++) {
-          final left = r.left + i * (pillW + gap);
-          paths.add(Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(left, r.top, pillW, r.height), Radius.circular(pillW / 2))));
-        }
-        return Path()..addPath(paths.reduce((a, b) => Path.combine(PathOperation.union, a, b)), Offset.zero);
+        // A single nail: rounded tip at the top, straighter cuticle edge below.
+        return Path()
+          ..addRRect(RRect.fromRectAndCorners(
+            r,
+            topLeft: Radius.circular(r.width / 2),
+            topRight: Radius.circular(r.width / 2),
+            bottomLeft: Radius.circular(r.width * 0.22),
+            bottomRight: Radius.circular(r.width * 0.22),
+          ));
       case BodySurface.palm:
         final palmTop = r.top + r.height * 0.42;
         final palm = Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r.left, palmTop, r.width, r.bottom - palmTop), const Radius.circular(36)));

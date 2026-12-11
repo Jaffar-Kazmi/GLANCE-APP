@@ -10,7 +10,7 @@ import 'package:glance_app/shared/widgets/primary_button.dart';
 Widget _app(Widget child) => MaterialApp(home: child);
 
 void main() {
-  testWidgets('3 active cards, 2 blurred Coming Soon cards with exact titles', (tester) async {
+  testWidgets('3 active cards and ONE "More surfaces coming soon" card', (tester) async {
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -23,12 +23,29 @@ void main() {
     for (final b in BodySurface.active) {
       expect(find.byKey(ValueKey('surface-card-${b.name}')), findsOneWidget);
     }
-    expect(find.text('Surface 1 — Coming Soon'), findsOneWidget);
-    expect(find.text('Surface 2 — Coming Soon'), findsOneWidget);
-    expect(find.byType(ComingSoonSurface), findsNWidgets(2));
-    // the real names of Phase 2 surfaces are hidden under the blur from a11y
+    expect(find.text(MoreSurfacesComingSoon.title), findsOneWidget);
+    expect(find.text('Surface 1 — Coming Soon'), findsNothing);
+    expect(find.text('Surface 2 — Coming Soon'), findsNothing);
     expect(find.bySemanticsLabel('Tongue'), findsNothing);
     expect(find.bySemanticsLabel('Palm'), findsNothing);
+  });
+
+  testWidgets('per-surface screening shows only its one surface', (tester) async {
+    for (final b in BodySurface.active) {
+      final s = ScreeningSession(id: 'A7K9P2', name: 'Ali', age: 40, sex: 'Male', surface: b);
+      await tester.pumpWidget(_app(SurfaceOverviewPage(session: s, autoOpenCamera: false)));
+      expect(find.text('Capture ${b.label}'), findsOneWidget);
+      expect(find.text('0 / 1'), findsOneWidget);
+      expect(find.byKey(ValueKey('surface-card-${b.name}')), findsOneWidget);
+      for (final other in BodySurface.values.where((x) => x != b)) {
+        expect(find.byKey(ValueKey('surface-card-${other.name}')), findsNothing);
+      }
+      expect(find.text(MoreSurfacesComingSoon.title), findsNothing);
+      expect(s.targetSurfaces, [b]);
+      expect(s.missingSurfaces, [b]);
+      s.images[b] = '/tmp/x.jpg';
+      expect(s.isComplete, isTrue);
+    }
   });
 
   testWidgets('FR-1.29: Analyze is disabled with 0 photos', (tester) async {

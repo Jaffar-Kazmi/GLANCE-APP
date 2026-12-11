@@ -130,9 +130,12 @@ class _ResultsPageState extends State<ResultsPage> {
           const Text('The AI result is not available for this screening yet.',
               style: TextStyle(color: AppColors.textSecondary))
         else ...[
-          const Text('Condition risk scores', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          for (final p in ai.predictions) _ConditionTile(prediction: p),
+          // One surface -> one predicted disease (the model's top prediction).
+          if (ai.topPrediction != null) ...[
+            const Text('Predicted condition', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            _ConditionTile(prediction: ai.topPrediction!),
+          ],
           if (ai.heatmaps.isNotEmpty) ...[
             const SizedBox(height: 12),
             const Text('Grad-CAM heatmaps', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),

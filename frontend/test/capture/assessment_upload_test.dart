@@ -120,7 +120,7 @@ void main() {
         final r = SurfaceValidationResult.fromRejection(e)!;
         expect(r.expectedSurface, 'palm');
         expect(r.detectedSurface, 'nail');
-        expect(r.userMessage, contains('Please recapture'));
+        expect(r.userMessage, 'Invalid picture. Expected Palm.');
       }
     });
 

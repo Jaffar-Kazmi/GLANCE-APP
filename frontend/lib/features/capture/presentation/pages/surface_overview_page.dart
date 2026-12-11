@@ -20,8 +20,11 @@ import 'package:glance_app/shared/widgets/primary_button.dart';
 /// Phase 2: only [BodySurface.active] surfaces can be captured. The others
 /// are shown blurred with their "Surface N — Coming Soon" title.
 class SurfaceOverviewPage extends StatefulWidget {
-  const SurfaceOverviewPage({super.key, required this.session, this.api});
+  const SurfaceOverviewPage({super.key, required this.session, this.api, this.autoOpenCamera = true});
   final ScreeningSession session;
+
+  /// Per-surface screening: open the camera right away (off in tests).
+  final bool autoOpenCamera;
 
   /// Only for tests: a fake API.
   final AssessmentRemoteDataSource? api;
@@ -44,13 +47,21 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
   /// or explicitly skipped.
   final Map<BodySurface, SurfaceValidationResult> _rejected = {};
 
-  List<BodySurface> get _active => BodySurface.active;
+  /// The surfaces of THIS screening: one for the per-surface flow.
+  List<BodySurface> get _active => _s.targetSurfaces;
+  bool get _single => _active.length == 1;
 
   @override
   void initState() {
     super.initState();
     // reopened draft: photos that never reached the server need a retry
     _failed.addAll(_s.images.keys.where((b) => !_s.uploaded.contains(b)));
+    // Per-surface screening: go straight to the camera for its one photo.
+    if (_single && _s.images.isEmpty && widget.autoOpenCamera) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _capture(_active.first);
+      });
+    }
   }
 
   void _snack(String m) {
@@ -274,7 +285,7 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Text('Capture ${_active.length} surfaces', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                    Text(_single ? 'Capture ${_active.first.label}' : 'Capture ${_active.length} surfaces', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
                     const Spacer(),
                     Text('$done / ${_active.length}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
                   ]),
@@ -295,36 +306,19 @@ class _SurfaceOverviewPageState extends State<SurfaceOverviewPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 children: [
-                  for (final b in BodySurface.values)
-                    if (b.isActive)
-                      _SurfaceCard(
-                        surface: b,
-                        path: _s.images[b],
-                        uploading: _uploading.contains(b),
-                        failed: _failed.contains(b),
-                        rejection: _rejected[b],
-                        onTap: () => _capture(b),
-                        onRetry: () => _upload(b),
-                        onDelete: () => _delete(b),
-                      )
-                    else
-                      // Phase 2: blurred, non-interactive placeholder card.
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: ComingSoonSurface(
-                          surface: b,
-                          child: _SurfaceCard(
-                            surface: b,
-                            path: null,
-                            uploading: false,
-                            failed: false,
-                            onTap: null,
-                            onRetry: null,
-                            onDelete: null,
-                            dense: true,
-                          ),
-                        ),
-                      ),
+                  for (final b in _active)
+                    _SurfaceCard(
+                      surface: b,
+                      path: _s.images[b],
+                      uploading: _uploading.contains(b),
+                      failed: _failed.contains(b),
+                      rejection: _rejected[b],
+                      onTap: () => _capture(b),
+                      onRetry: () => _upload(b),
+                      onDelete: () => _delete(b),
+                    ),
+                  // Phase 2 surfaces: one card, not one per surface.
+                  if (!_single && BodySurface.comingSoon.isNotEmpty) const MoreSurfacesComingSoon(),
                 ],
               ),
             ),
@@ -368,7 +362,6 @@ class _SurfaceCard extends StatelessWidget {
     required this.onRetry,
     required this.onDelete,
     this.rejection,
-    this.dense = false,
   });
   final BodySurface surface;
   final String? path;
@@ -377,9 +370,6 @@ class _SurfaceCard extends StatelessWidget {
 
   /// Set when the backend validator rejected the last photo (HTTP 422).
   final SurfaceValidationResult? rejection;
-
-  /// true inside a Coming Soon placeholder (no bottom padding of its own).
-  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -405,7 +395,7 @@ class _SurfaceCard extends StatelessWidget {
     }
     final borderColor = rejected ? AppColors.error : (captured ? AppColors.riskLow : AppColors.border);
     return Padding(
-      padding: EdgeInsets.only(bottom: dense ? 0 : 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),

@@ -14,7 +14,10 @@
 class GoogleConfig {
   GoogleConfig._();
 
-  static const String serverClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
+  static const String serverClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '982291798560-lubvmfooj4uc5c1jv9ud9f2mil1jch3s.apps.googleusercontent.com',
+  );
   static const String iosClientId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
 
   static bool get isConfigured => serverClientId.isNotEmpty;

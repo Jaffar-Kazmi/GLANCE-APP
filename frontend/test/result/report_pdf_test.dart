@@ -145,4 +145,50 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('Save to phone: same PDF goes to the save dialog, not the share sheet', () async {
+    final dio = fakeDio((o) => (status: 200, body: _png()));
+    var shared = false;
+    Uint8List? saved;
+    String? savedName;
+    final exporter = ReportExporter(
+      api: ResultRemoteDataSource(dio: dio),
+      loadAsset: _asset,
+      share: (b, n) async => shared = true,
+      save: (b, n) async {
+        saved = b;
+        savedName = n;
+        return '/storage/emulated/0/Download/$n';
+      },
+    );
+    final name = await exporter.export(AssessmentDetailModel.fromJson(_detailJson()), saveToPhone: true);
+    expect(name, 'GLANCE_PAT-20261119-001_A7K9P2.pdf');
+    expect(savedName, name);
+    expect(String.fromCharCodes(saved!.take(5)), '%PDF-');
+    expect(shared, isFalse);
+  });
+
+  test('Save to phone cancelled returns null', () async {
+    final exporter = ReportExporter(
+      api: ResultRemoteDataSource(dio: fakeDio((o) => (status: 200, body: _png()))),
+      loadAsset: _asset,
+      share: (b, n) async {},
+      save: (b, n) async => null,
+    );
+    expect(await exporter.export(AssessmentDetailModel.fromJson(_detailJson()), saveToPhone: true), isNull);
+  });
+
+  test('only the top predicted disease is reported', () {
+    final ai = AssessmentDetailModel.fromJson(_detailJson()).aiResult!;
+    expect(ai.predictions, hasLength(2));
+    expect(ai.topPrediction!.conditionCode, 'ANEMIA');
+    final tie = AiResultModel.fromJson({
+      'predictions': [
+        {'condition_code': 'A', 'risk_score': 0.5, 'confidence': 0.6},
+        {'condition_code': 'B', 'risk_score': 0.5, 'confidence': 0.9},
+      ],
+    });
+    expect(tie.topPrediction!.conditionCode, 'B');
+    expect(AiResultModel.fromJson({'predictions': []}).topPrediction, isNull);
+  });
 }

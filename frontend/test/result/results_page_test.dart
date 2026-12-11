@@ -20,7 +20,8 @@ AssessmentDetailModel _detail({bool withAi = true, String risk = 'High'}) => Ass
           'risk_level': risk,
           'uncertainty': 0.2,
           'predictions': [
-            {'condition_code': 'ANEMIA', 'risk_score': 0.8, 'confidence': 0.9}
+            {'condition_code': 'ANEMIA', 'risk_score': 0.8, 'confidence': 0.9},
+            {'condition_code': 'JAUNDICE', 'risk_score': 0.1, 'confidence': 0.7},
           ],
           'heatmaps': [],
         },
@@ -43,6 +44,11 @@ void main() {
     expect(find.textContaining('This tool provides AI-assisted pre-screening insights only'), findsOneWidget);
     expect(find.byKey(const ValueKey('export-pdf')), findsOneWidget);
     expect(find.text('80%'), findsOneWidget); // FR-1.32 percentage
+    expect(find.byKey(const ValueKey('save-pdf')), findsOneWidget);
+    // one surface -> only the top predicted disease is shown
+    expect(find.text('Predicted condition'), findsOneWidget);
+    expect(find.text('Anemia'), findsOneWidget);
+    expect(find.text('Jaundice'), findsNothing);
   });
 
   testWidgets('no AI result yet: never shows "Low risk", no export', (tester) async {

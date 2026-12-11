@@ -89,3 +89,43 @@ class ComingSoonSurface extends StatelessWidget {
     );
   }
 }
+
+/// ONE card that stands for every Phase 2 surface: "More surfaces coming soon".
+/// Not tappable. Shown instead of a separate blurred card per surface.
+class MoreSurfacesComingSoon extends StatelessWidget {
+  const MoreSurfacesComingSoon({super.key});
+
+  static const title = 'More surfaces coming soon';
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: title,
+      enabled: false,
+      excludeSemantics: true,
+      child: IgnorePointer(
+        child: Container(
+          key: const ValueKey('more-surfaces-coming-soon'),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          decoration: BoxDecoration(
+            color: AppColors.mist,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.lock_clock_outlined, color: AppColors.textHint),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: AppColors.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

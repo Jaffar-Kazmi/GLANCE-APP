@@ -4,7 +4,8 @@ import 'package:glance_app/core/network/api_exception.dart';
 import 'package:glance_app/features/history/data/repositories/report_repository_impl.dart';
 import 'package:glance_app/features/result/data/models/screening_result_model.dart';
 
-/// "Export PDF report" (FR-1.42). Disabled until the screening is completed.
+/// PDF report (FR-1.42): "Share PDF" and "Save to phone".
+/// Disabled until the screening is completed.
 class ExportReportButton extends StatefulWidget {
   const ExportReportButton({super.key, required this.detail, this.session, this.exporter});
 
@@ -19,37 +20,67 @@ class ExportReportButton extends StatefulWidget {
 }
 
 class _ExportReportButtonState extends State<ExportReportButton> {
-  bool _busy = false;
+  /// null = idle, false = sharing, true = saving.
+  bool? _busy;
 
   bool get _enabled => widget.detail.isCompleted && widget.detail.aiResult != null;
 
-  Future<void> _export() async {
-    setState(() => _busy = true);
+  Future<void> _run({required bool save}) async {
+    setState(() => _busy = save);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await (widget.exporter ?? ReportExporter()).export(widget.detail, session: widget.session);
+      final name = await (widget.exporter ?? ReportExporter())
+          .export(widget.detail, session: widget.session, saveToPhone: save);
+      if (save && name != null) {
+        messenger.showSnackBar(SnackBar(content: Text('Saved to phone: $name')));
+      }
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Export failed: ${e.message}')));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Could not create the PDF report. Please try again.')));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = null);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _button({required Key key, required bool save, required IconData icon, required String label}) {
+    final busyHere = _busy == save;
     return OutlinedButton.icon(
-      key: const ValueKey('export-pdf'),
+      key: key,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
-      onPressed: _enabled && !_busy ? _export : null,
-      icon: _busy
+      onPressed: _enabled && _busy == null ? () => _run(save: save) : null,
+      icon: busyHere
           ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2))
-          : const Icon(Icons.picture_as_pdf_outlined),
-      label: Text(_busy ? 'Preparing PDF...' : 'Export PDF report'),
+          : Icon(icon),
+      label: Text(busyHere ? 'Preparing PDF...' : label),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _button(
+            key: const ValueKey('export-pdf'),
+            save: false,
+            icon: Icons.share_outlined,
+            label: 'Share PDF',
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _button(
+            key: const ValueKey('save-pdf'),
+            save: true,
+            icon: Icons.download_rounded,
+            label: 'Save to phone',
+          ),
+        ),
+      ],
     );
   }
 }

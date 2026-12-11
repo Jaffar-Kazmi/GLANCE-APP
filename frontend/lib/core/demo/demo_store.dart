@@ -18,7 +18,15 @@ class ScreeningSession {
     this.patientId,
     this.assessmentId,
     this.sessionCode,
+    this.surface,
   }) : createdAt = DateTime.now();
+
+  /// The ONE surface this screening is for (per-surface flow: Eye, Oral or
+  /// Nail each have their own screening). Null = old multi-surface session.
+  final BodySurface? surface;
+
+  /// Surfaces this session must capture.
+  List<BodySurface> get targetSurfaces => surface == null ? BodySurface.active : [surface!];
 
   /// Patient code from the server (e.g. A7K9P2).
   final String id;
@@ -42,11 +50,11 @@ class ScreeningSession {
   int get capturedCount => images.length;
   /// Complete = every surface that is ACTIVE in this release has a photo
   /// (Phase 2 surfaces cannot be captured, so they never count as missing).
-  bool get isComplete => BodySurface.active.every(images.containsKey);
+  bool get isComplete => targetSurfaces.every(images.containsKey);
 
   /// Active surfaces still without a photo (for the FR-1.28 prompt).
   List<BodySurface> get missingSurfaces =>
-      BodySurface.active.where((s) => !images.containsKey(s)).toList();
+      targetSurfaces.where((s) => !images.containsKey(s)).toList();
 }
 
 /// In-memory state for the signed-in clinician. Profile, notification
