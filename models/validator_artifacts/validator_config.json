@@ -1,0 +1,31 @@
+{
+  "architecture": "mobilenet_v3_large",
+  "classes": [
+    "eye",
+    "nail",
+    "oral",
+    "other",
+    "palm",
+    "tongue"
+  ],
+  "label_to_idx": {
+    "eye": 0,
+    "nail": 1,
+    "oral": 2,
+    "other": 3,
+    "palm": 4,
+    "tongue": 5
+  },
+  "img_size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "recommended_confidence_threshold": 0.75
+}

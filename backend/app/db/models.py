@@ -2,10 +2,11 @@ import uuid
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, Float, Boolean, Text,
+    Column, String, Integer, Float, Boolean, Text, LargeBinary,
     DateTime, ForeignKey, Enum as SQLEnum, UniqueConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.sql.expression import true
 from sqlalchemy.orm import relationship
 from app.db.session import Base
 
@@ -60,7 +61,12 @@ class Clinician(Base):
     google_id = Column(String(255), unique=True, nullable=True)
     failed_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime(timezone=True), nullable=True)
-    push_enabled = Column(Boolean, default=True, nullable=False)
+    phone = Column(String(30), nullable=True)
+    designation = Column(String(120), nullable=True)
+    institution = Column(String(160), nullable=True)
+    push_enabled = Column(Boolean, default=True, nullable=False)  # FR-1.18 completion alerts
+    draft_reminders_enabled = Column(Boolean, default=True, server_default=true(), nullable=False)
+    last_draft_reminder_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(SQLEnum(AccountStatusEnum), default=AccountStatusEnum.active, nullable=False)
     deactivated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -71,6 +77,11 @@ class Clinician(Base):
     refresh_tokens = relationship("RefreshToken", back_populates="clinician", cascade="all, delete-orphan")
     device_tokens = relationship("DeviceToken", back_populates="clinician", cascade="all, delete-orphan")
     feedback_reports = relationship("FeedbackReport", back_populates="clinician", cascade="all, delete-orphan")
+
+    @property
+    def has_password(self) -> bool:
+        """False for Google-only accounts (change password is then not offered)."""
+        return bool(self.password_hash)
 
 
 class VerificationCode(Base):
@@ -232,6 +243,16 @@ class ClinicianVerdict(Base):
     decided_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     assessment = relationship("Assessment", back_populates="verdict")
+
+
+class StoredBlob(Base):
+    """Encrypted image / heatmap bytes kept in the database (STORAGE_BACKEND=database),
+    for hosts whose disk is wiped on restart (free cloud tiers)."""
+    __tablename__ = "stored_blobs"
+
+    blob_key = Column(String(255), primary_key=True)
+    data = Column(LargeBinary, nullable=False)  # nonce + AES-256-GCM ciphertext
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class AuditLog(Base):
