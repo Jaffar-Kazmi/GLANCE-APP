@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     FIREBASE_CREDENTIALS_PATH: Optional[str] = None
     VALIDATOR_MODEL_DIR: Optional[str] = None
     VALIDATOR_CONFIDENCE_THRESHOLD: Optional[float] = None
+    GPU_INFERENCE_URL: Optional[str] = None
+    CPU_INFERENCE_URL: Optional[str] = None
+    INFERENCE_TIMEOUT_SECONDS: float = 5.0
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USER: Optional[str] = None
