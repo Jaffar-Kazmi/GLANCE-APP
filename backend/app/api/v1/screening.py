@@ -1,6 +1,7 @@
+import json
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -36,7 +37,7 @@ class ConditionPredictionOut(BaseModel):
     confidence: float
 
 class SurfaceHeatmapOut(BaseModel):
-    heatmap_id: UUID
+    heatmap_id: str
     image_id: UUID
     surface_type: str
     surface_contribution: Optional[float]
@@ -48,8 +49,9 @@ class AIResultOut(BaseModel):
     risk_level: str
     uncertainty: float
     needs_referral: bool
-    predictions: List[ConditionPredictionOut]
-    heatmaps: List[SurfaceHeatmapOut]
+    surfaces: List[Dict[str, Any]] = []
+    predictions: List[ConditionPredictionOut] = []
+    heatmaps: List[SurfaceHeatmapOut] = []
 
 class VerdictRequest(BaseModel):
     verdict_status: VerdictStatusEnum
@@ -81,6 +83,8 @@ class AssessmentHistoryItemOut(BaseModel):
     patient_code: str
     patient_name: str
     risk_level: Optional[str] = None
+    top_condition: Optional[str] = None
+    result_labels: List[str] = []
     verdict_status: Optional[VerdictStatusEnum] = None
     created_at: datetime
 
@@ -143,12 +147,18 @@ def get_assessment_detail(
 
     ai_out = None
     if a.ai_result:
+        surfaces_list = (
+            json.loads(decrypt_field(a.ai_result.surfaces_json))
+            if a.ai_result.surfaces_json
+            else []
+        )
         ai_out = AIResultOut(
             result_id=a.ai_result.result_id,
             model_version=a.ai_result.model_version,
             risk_level=decrypt_field(a.ai_result.risk_level),
             uncertainty=float(decrypt_field(a.ai_result.uncertainty)),
             needs_referral=decrypt_field(a.ai_result.needs_referral).lower() == "true",
+            surfaces=surfaces_list,
             predictions=[
                 ConditionPredictionOut(
                     condition_code=p.condition_code,
@@ -212,6 +222,11 @@ def list_assessment_history(
     for a in rows:
         p_name = decrypt_field(a.patient.full_name)
         r_level = decrypt_field(a.ai_result.risk_level) if a.ai_result else None
+        summary_data = (
+            json.loads(decrypt_field(a.ai_result.summary_json))
+            if (a.ai_result and a.ai_result.summary_json)
+            else {}
+        )
         v_status = a.verdict.verdict_status if a.verdict else None
 
         if search and search.strip():
@@ -231,6 +246,8 @@ def list_assessment_history(
                 patient_code=a.patient.patient_code,
                 patient_name=p_name,
                 risk_level=r_level,
+                top_condition=summary_data.get("top_condition"),
+                result_labels=summary_data.get("result_labels", []),
                 verdict_status=v_status,
                 created_at=a.created_at,
             )
@@ -300,7 +317,7 @@ def submit_clinician_verdict(
 
 @router.get("/heatmaps/{heatmap_id}")
 def get_decrypted_heatmap(
-    heatmap_id: UUID,
+    heatmap_id: str,
     db: Session = Depends(get_db),
     storage: ImageStorage = Depends(get_image_storage),
     current_clinician: Clinician = Depends(get_current_clinician),
