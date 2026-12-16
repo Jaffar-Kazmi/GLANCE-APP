@@ -176,3 +176,16 @@ def test_client_all_down_and_unknown_surface():
         c.infer("palm", b"p", "x")
     with pytest.raises(RuntimeError):
         InferenceClient("", "k")
+
+
+# ---------------------------------------------------------------- two models combined
+def test_combined_labels():
+    from backend_integration.result_builder import combined_labels
+    assert combined_labels(block("nail", "Moderate", "anemia", [], "Healthy_Nail", anemia="Anemic")) == ["Anemia"]
+    assert combined_labels(block("nail", "Moderate", "disease", [], "Pitting", anemia="Normal")) == ["Pitting"]
+    assert combined_labels(block("nail", "High", "both", [], "ALM", anemia="Anemic")) == ["Anemia", "ALM"]
+    assert combined_labels(block("nail", "Low", "none", [], "Healthy_Nail", anemia="Normal")) == ["Healthy"]
+    assert combined_labels(block("oral", "Low", "none", [], "Healthy")) == ["Healthy"]
+    # build_ai_result rewrites the labels even when the service sent something else
+    r = build_ai_result([block("nail", "Moderate", "anemia", ["Healthy", "Anemia"], "Healthy_Nail", anemia="Anemic")])
+    assert r["surfaces"][0]["result_labels"] == ["Anemia"]

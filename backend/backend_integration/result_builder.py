@@ -23,6 +23,33 @@ def overall_uncertainty(blocks):
     return round(max(values), 4) if values else 0.0
 
 
+def _healthy(label):
+    l = (label or "").strip().lower()
+    return l == "" or l.startswith("healthy") or l in ("normal", "non_anemic", "non-anemic", "not anemic")
+
+
+def combined_labels(block):
+    """result_labels of one photo, from its two models (disease model + anemia model).
+
+    One says healthy, the other finds something  -> only that finding
+    Both find something different                -> both
+    Both find the same thing                     -> it once
+    Both say healthy                             -> ["Healthy"]
+    """
+    found = []
+    anemia = block.get("anemia")
+    if anemia and str(anemia.get("call", "")).strip().lower() == "anemic":
+        found.append("Anemia")
+    disease = (block.get("disease") or {}).get("label")
+    if not _healthy(disease):
+        found.append(disease)
+    out = []
+    for lab in found:
+        if lab.lower() not in [o.lower() for o in out]:
+            out.append(lab)
+    return out or ["Healthy"]
+
+
 def build_ai_result(blocks, result_id=None, model_version=MODEL_VERSION):
     """ai_result of GET /assessments/{id}.
 
@@ -33,6 +60,7 @@ def build_ai_result(blocks, result_id=None, model_version=MODEL_VERSION):
     """
     if not blocks:
         raise ValueError("no result blocks")
+    blocks = [dict(b, result_labels=combined_labels(b)) for b in blocks]
     risk = _worst([b["risk_level"] for b in blocks])
     return {
         "result_id": result_id or str(uuid.uuid4()),
