@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "982291798560",
+    "project_id": "glance-42f25",
+    "storage_bucket": "glance-42f25.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:982291798560:android:5824a87d912b4cc914ba45",
+        "android_client_info": {
+          "package_name": "com.glance.glance_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "982291798560-hfv23g2k8gvqu8loca0psa4jbrrll7eb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.glance.glance_app",
+            "certificate_hash": "9b2d7b3669d5e12b72aba52be003399377e91fb7"
+          }
+        },
+        {
+          "client_id": "982291798560-lubvmfooj4uc5c1jv9ud9f2mil1jch3s.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBH-pBif-e2yOruT2tO21fuTnjpYzLhHjk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "982291798560-lubvmfooj4uc5c1jv9ud9f2mil1jch3s.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "982291798560-pa7ub93nb75ctta7kpeq07caubvqkiu2.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.glance.glanceApp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -72,5 +72,10 @@
 	<string>GLANCE needs the camera to capture body surface photos for screening.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GLANCE needs photo access to select existing surface images.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

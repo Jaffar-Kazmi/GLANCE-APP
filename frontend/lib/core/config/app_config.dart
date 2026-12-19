@@ -11,6 +11,6 @@ class AppConfig {
   ///   flutter run --dart-define=API_BASE_URL=http://192.168.1.50:8000/v1
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-      defaultValue: 'https://prizes-bands-packet-essence.trycloudflare.com/v1', // <-- CHANGE ME
+    defaultValue: 'https://cduft-58-27-162-210.run.pinggy-free.link/v1', // <-- CHANGE ME
   );
 }
