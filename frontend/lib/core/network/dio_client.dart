@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:glance_app/core/config/app_config.dart';
 import 'package:glance_app/core/network/auth_interceptor.dart';
+import 'package:glance_app/core/network/server_reachability_interceptor.dart';
 
 /// The single Dio instance used for every API call.
 class DioClient {
@@ -16,6 +17,8 @@ class DioClient {
     );
     _interceptor = AuthInterceptor(dio);
     dio.interceptors.add(_interceptor);
+    // Tells "server down" apart from "no internet" when a call gets no answer.
+    dio.interceptors.add(ServerReachabilityInterceptor());
   }
 
   static final DioClient I = DioClient._();

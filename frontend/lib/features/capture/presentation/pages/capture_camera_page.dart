@@ -50,6 +50,13 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
   CameraLensDirection _lens = CameraLensDirection.back;
   FlashMode _flash = FlashMode.off;
   bool _ready = false, _busy = false, _lowLight = false;
+
+  /// The photo just taken (or picked), shown frozen on screen while it is
+  /// processed and checked, so the screen no longer looks like it is still
+  /// taking a picture. null = live camera.
+  String? _frozenPath;
+  bool _frozenFromGallery = false;
+  bool _checking = false;
   String? _error;
   double? _avgLuma;
   DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
@@ -219,10 +226,12 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
     try {
       await _stopStream();
       final file = await c.takePicture();
+      _freeze(file.path);
       final cropped = await _cropToFrame(file.path);
       await _review(cropped);
     } catch (_) {
       _snack('Could not capture the photo. Please try again.');
+      _unfreeze();
       await _restartStream();
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -265,6 +274,7 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
           ),
         );
         if (cropped != null && mounted) {
+          _freeze(cropped, fromGallery: true);
           await _review(cropped);
         } else {
           await _restartStream();
@@ -277,8 +287,35 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
     }
   }
 
+  /// Shows [path] in place of the live camera.
+  void _freeze(String path, {bool fromGallery = false}) {
+    if (!mounted) return;
+    setState(() {
+      _frozenPath = path;
+      _frozenFromGallery = fromGallery;
+    });
+  }
+
+  /// Back to the live camera.
+  void _unfreeze() {
+    if (!mounted) return;
+    setState(() {
+      _frozenPath = null;
+      _frozenFromGallery = false;
+      _checking = false;
+    });
+  }
+
   /// Resize to 1024px + quality check, then preview (Keep / Retake).
   Future<void> _review(String path) async {
+    try {
+      await _reviewInner(path);
+    } finally {
+      _unfreeze();
+    }
+  }
+
+  Future<void> _reviewInner(String path) async {
     QualityResult q;
     try {
       q = await processImage(path);
@@ -313,21 +350,9 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
   /// the photo may then still be kept, and the upload runs the same
   /// validation automatically (`skip_validation=false`, Option B).
   Future<SurfaceValidationResult?> _checkSurface(String path) async {
-    final nav = Navigator.of(context);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(children: [
-            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.6)),
-            SizedBox(width: 16),
-            Expanded(child: Text('Checking the photo...')),
-          ]),
-        ),
-      ),
-    );
+    // The captured photo stays on screen with a "Checking the photo..."
+    // card over it (no dialog over the live camera).
+    if (mounted) setState(() => _checking = true);
     try {
       final res = await _validator.validate(surface: widget.surface, filePath: path);
       // The banner only says "Invalid picture". Log the server's real verdict
@@ -341,7 +366,7 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
     } catch (_) {
       return null;
     } finally {
-      if (nav.mounted) nav.pop(); // close the progress dialog
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -393,11 +418,21 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
                 child: CameraPreview(cam),
               ),
             ),
+          if (_frozenPath != null)
+            ColoredBox(
+              color: Colors.black,
+              child: Image.file(
+                File(_frozenPath!),
+                key: const ValueKey('captured-photo'),
+                fit: _frozenFromGallery ? BoxFit.contain : BoxFit.cover,
+                gaplessPlayback: true,
+              ),
+            ),
           if (_error != null) _ErrorView(message: _error!, onGallery: _gallery),
-          if (_error == null)
+          if (_error == null && !_frozenFromGallery)
             CustomPaint(painter: OutlinePainter(surface: widget.surface, color: outlineColor)),
 
-          if (_error == null)
+          if (_error == null && _frozenPath == null)
             Positioned(
               left: 24,
               right: 24,
@@ -487,8 +522,9 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
             ),
           ),
 
-          // Bottom controls: gallery, shutter, flip
-          Align(
+          // Bottom controls: gallery, shutter, flip (hidden while a photo is frozen)
+          if (_frozenPath == null)
+            Align(
             alignment: Alignment.bottomCenter,
             child: SafeArea(
               child: Padding(
@@ -519,7 +555,9 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
             ),
           ),
 
-          if (_busy)
+          if (_busy && _frozenPath != null)
+            _CheckingCard(text: _checking ? 'Checking the photo...' : 'Preparing the photo...'),
+          if (_busy && _frozenPath == null)
             const ColoredBox(
               color: Colors.black38,
               child: Center(child: CircularProgressIndicator(color: Colors.white)),
@@ -527,6 +565,41 @@ class _CaptureCameraPageState extends State<CaptureCameraPage> with WidgetsBindi
         ],
       );
       }),
+    );
+  }
+}
+
+/// Small card at the bottom of the frozen photo while it is being checked.
+class _CheckingCard extends StatelessWidget {
+  const _CheckingCard({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: SafeArea(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white),
+              ),
+              const SizedBox(width: 14),
+              Text(text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

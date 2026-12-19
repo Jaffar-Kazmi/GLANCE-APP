@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:glance_app/core/network/server_reachability_interceptor.dart';
 
 /// One clean error type for the whole UI: just show [message].
 ///
@@ -36,7 +37,9 @@ class FriendlyErrors {
   FriendlyErrors._();
 
   static const noInternet = 'No internet connection. Please check your connection and try again.';
-  static const serverAsleep = 'The server is waking up or unreachable. Please try again in a minute.';
+  /// Our backend is down, asleep or unreachable while the internet works.
+  static const serverDown = 'Our server is not available right now. Please try again later.';
+  static const serverAsleep = serverDown;
   static const generic = 'Something went wrong. Please try again.';
   static const serverError = 'Something went wrong on our side. Please try again in a moment.';
   static const sessionEnded = 'Your session has ended. Please log in again.';
@@ -51,8 +54,10 @@ class FriendlyErrors {
   static String of(Object error) {
     if (error is ApiException) return error.message;
     if (error is DioException) return toApiException(error).message;
-    if (error is SocketException) return noInternet;
-    if (error is TimeoutException) return serverAsleep;
+    if (error is ServerUnreachable) return serverDown;
+    if (error is NoInternet) return noInternet;
+    if (error is SocketException) return isConnectionRefused(error) ? serverDown : noInternet;
+    if (error is TimeoutException) return serverDown;
     return generic;
   }
 }
@@ -144,7 +149,11 @@ String _byStatus(int? code) {
   if (code == 422) return FriendlyErrors.invalidDetails;
   if (code == 423) return 'Too many wrong passwords. Your account is locked for 2 minutes.';
   if (code == 429) return FriendlyErrors.tooManyTries;
-  if (code == 502 || code == 503 || code == 504) return FriendlyErrors.serverAsleep;
+  // 502-504: proxy/host says the app is down or asleep (Render, nginx).
+  // 520-530: Cloudflare can't reach the backend (e.g. tunnel closed).
+  if (code == 502 || code == 503 || code == 504 || (code >= 520 && code <= 530)) {
+    return FriendlyErrors.serverDown;
+  }
   if (code >= 500) return FriendlyErrors.serverError;
   if (code >= 400) return 'That did not work. Please check the details and try again.';
   return FriendlyErrors.generic;
@@ -168,15 +177,20 @@ ApiException toApiException(Object error) {
   if (error is DioException) {
     final res = error.response;
     if (res == null) {
+      // Tagged by ServerReachabilityInterceptor after checking the internet.
+      final cause = error.error;
+      if (cause is ServerUnreachable) return ApiException(FriendlyErrors.serverDown);
+      if (cause is NoInternet) return ApiException(FriendlyErrors.noInternet);
+      if (isConnectionRefused(cause)) return ApiException(FriendlyErrors.serverDown);
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
         case DioExceptionType.receiveTimeout:
-          return ApiException(FriendlyErrors.serverAsleep);
+          return ApiException(FriendlyErrors.serverDown);
         case DioExceptionType.connectionError:
-          return ApiException(error.error is SocketException ? FriendlyErrors.noInternet : FriendlyErrors.serverAsleep);
+          return ApiException(cause is SocketException ? FriendlyErrors.noInternet : FriendlyErrors.serverDown);
         default:
-          return ApiException(error.error is SocketException ? FriendlyErrors.noInternet : FriendlyErrors.generic);
+          return ApiException(cause is SocketException ? FriendlyErrors.noInternet : FriendlyErrors.generic);
       }
     }
 
@@ -261,8 +275,12 @@ ApiException toApiException(Object error) {
       serverText: raw,
     );
   }
-  if (error is SocketException) return ApiException(FriendlyErrors.noInternet);
-  if (error is TimeoutException) return ApiException(FriendlyErrors.serverAsleep);
+  if (error is ServerUnreachable) return ApiException(FriendlyErrors.serverDown);
+  if (error is NoInternet) return ApiException(FriendlyErrors.noInternet);
+  if (error is SocketException) {
+    return ApiException(isConnectionRefused(error) ? FriendlyErrors.serverDown : FriendlyErrors.noInternet);
+  }
+  if (error is TimeoutException) return ApiException(FriendlyErrors.serverDown);
   return ApiException(FriendlyErrors.generic);
 }
 
