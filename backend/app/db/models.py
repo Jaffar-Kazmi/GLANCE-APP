@@ -178,7 +178,7 @@ class SurfaceImage(Base):
     uncertainty = Column(Text, nullable=True)  # AES-256 encrypted per-surface uncertainty
 
     assessment = relationship("Assessment", back_populates="surface_images")
-    heatmap = relationship("ImageHeatmap", back_populates="surface_image", uselist=False, cascade="all, delete-orphan")
+    heatmaps = relationship("ImageHeatmap", back_populates="surface_image", cascade="all, delete-orphan")
 
 
 class AIScreeningResult(Base):
@@ -190,6 +190,8 @@ class AIScreeningResult(Base):
     risk_level = Column(Text, nullable=False)       # AES-256 encrypted (Low/Moderate/High)
     uncertainty = Column(Text, nullable=False)      # AES-256 encrypted
     needs_referral = Column(Text, nullable=False)   # AES-256 encrypted
+    surfaces_json = Column(Text, nullable=True)     # AES-256 encrypted JSON list of surface blocks
+    summary_json = Column(Text, nullable=True)      # AES-256 encrypted JSON {top_condition, result_labels}
 
     assessment = relationship("Assessment", back_populates="ai_result")
     predictions = relationship("ConditionPrediction", back_populates="result", cascade="all, delete-orphan")
@@ -211,14 +213,14 @@ class ConditionPrediction(Base):
 class ImageHeatmap(Base):
     __tablename__ = "image_heatmaps"
 
-    heatmap_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    heatmap_id = Column(String(128), primary_key=True)
     result_id = Column(UUID(as_uuid=True), ForeignKey("ai_screening_results.result_id", ondelete="CASCADE"), nullable=False)
-    image_id = Column(UUID(as_uuid=True), ForeignKey("surface_images.image_id", ondelete="CASCADE"), unique=True, nullable=False)
+    image_id = Column(UUID(as_uuid=True), ForeignKey("surface_images.image_id", ondelete="CASCADE"), nullable=False, index=True)
     heatmap_storage_key = Column(String(255), nullable=False)
     surface_contribution = Column(Float, nullable=True)
 
     result = relationship("AIScreeningResult", back_populates="heatmaps")
-    surface_image = relationship("SurfaceImage", back_populates="heatmap")
+    surface_image = relationship("SurfaceImage", back_populates="heatmaps")
 
 
 class ClinicianVerdict(Base):
