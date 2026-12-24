@@ -135,6 +135,17 @@ class _OtpCubeInputState extends State<OtpCubeInput> with TickerProviderStateMix
     if (text.length == _len) _complete(text);
   }
 
+  void _openKeyboard() {
+    if (_phase != OtpPhase.idle) return;
+    if (_focus.hasFocus) {
+      // The keyboard can be closed (back button, a visit to the mail app) while
+      // the field keeps its focus. requestFocus() does nothing then.
+      SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    } else {
+      _focus.requestFocus();
+    }
+  }
+
   void _complete(String code) {
     _phase = OtpPhase.pending;
     _focus.unfocus();
@@ -264,9 +275,7 @@ class _OtpCubeInputState extends State<OtpCubeInput> with TickerProviderStateMix
     final text = _input.text;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (_phase == OtpPhase.idle) _focus.requestFocus();
-      },
+      onTap: _openKeyboard,
       child: Stack(
         children: [
           Row(
