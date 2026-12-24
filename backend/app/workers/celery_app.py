@@ -20,5 +20,9 @@ celery_app.conf.update(
             "task": "app.workers.tasks.purge_expired_deactivated_accounts",
             "schedule": crontab(hour=2, minute=0),  # Runs daily at 02:00 UTC
         },
+        "draft-reminders-hourly": {
+            "task": "app.workers.tasks.send_draft_reminders_task",
+            "schedule": crontab(minute=15),  # every hour at :15
+        },
     },
 )

@@ -259,6 +259,65 @@ async def upload_surface_image(
         validator_confidence=validator_conf,
     )
 
+@router.delete("/{assessment_id}/images/{surface_type}")
+def delete_surface_image(
+    assessment_id: UUID,
+    surface_type: SurfaceTypeEnum,
+    db: Session = Depends(get_db),
+    storage: ImageStorage = Depends(get_image_storage),
+    current_clinician: Clinician = Depends(get_current_clinician),
+):
+    """FR-1.25: delete a captured photo before the session is submitted for analysis."""
+    assessment = (
+        db.query(Assessment)
+        .filter(
+            Assessment.assessment_id == assessment_id,
+            Assessment.clinician_id == current_clinician.clinician_id,
+            Assessment.hidden_at.is_(None),
+        )
+        .first()
+    )
+    if not assessment:
+        raise HTTPException(status_code=404, detail="Assessment session not found.")
+
+    if assessment.status not in (AssessmentStatusEnum.draft, AssessmentStatusEnum.images_uploaded):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Photos can only be deleted before the session is submitted for analysis.",
+        )
+
+    img = (
+        db.query(SurfaceImage)
+        .filter(
+            SurfaceImage.assessment_id == assessment.assessment_id,
+            SurfaceImage.surface_type == surface_type,
+        )
+        .first()
+    )
+    if not img:
+        raise HTTPException(status_code=404, detail="No photo stored for this surface.")
+
+    storage.delete_file(img.storage_key)
+    db.delete(img)
+    db.flush()
+
+    remaining = (
+        db.query(SurfaceImage)
+        .filter(SurfaceImage.assessment_id == assessment.assessment_id)
+        .count()
+    )
+    if remaining == 0:
+        assessment.status = AssessmentStatusEnum.draft
+
+    db.add(AuditLog(
+        clinician_id=current_clinician.clinician_id,
+        action="SURFACE_IMAGE_DELETED",
+        entity_type="surface_images",
+        entity_id=str(assessment.assessment_id),
+    ))
+    db.commit()
+    return {"message": "Photo deleted.", "surface_type": surface_type.value, "remaining_images": remaining}
+
 @router.delete("/{assessment_id}")
 def delete_or_hide_assessment(
     assessment_id: UUID,
